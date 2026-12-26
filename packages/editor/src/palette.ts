@@ -1,8 +1,9 @@
-import type { CompiledProject, Operation, ProjectSource } from '@onesight/core'
+import type { CompiledProject, Node as TemplateNode, Operation, ProjectSource } from '@onesight/core'
 import { DEFAULT_SLOT, VOID_ELEMENTS, isAssignable, readFixtures } from '@onesight/core'
 import { EVENT_VALUE, freeName, printType } from './flow.js'
 import type { Dragged } from './place.js'
 import { type Holder, type Taken, takeNew } from './sections.js'
+import { rootOf } from './tree.js'
 
 export interface PaletteItem extends Dragged {
   readonly html: string
@@ -74,6 +75,14 @@ function itemsFor(holder: Holder, isLayout: boolean): PaletteItem[] {
   return Object.keys(source.components).sort().filter((name) => name !== component && !project.components.get(name)?.isView).map((name) => itemFor(holder, name, isLayout))
 }
 
+/** An empty box, or one with only a `<slot>`, is not. */
+const isSeen = (node: TemplateNode): boolean => {
+  if (node.type === 'text') return node.value.trim() !== ''
+  if (node.type !== 'element') return node.type === 'expression'
+  return SEEN.has(node.name) || node.name.includes('-') || (node.name !== 'slot' && node.children.some(isSeen))
+}
+const SEEN = new Set(['img', 'svg', 'chart', 'input', 'select', 'textarea', 'video', 'iframe'])
+
 function itemFor({ source, project, component: current }: Holder, name: string, isLayout: boolean, texts?: Taken): PaletteItem {
   const holder = project.components.get(current)
   const isView = holder?.isView === true || isLayout
@@ -120,7 +129,9 @@ function itemFor({ source, project, component: current }: Holder, name: string, 
       attributes.push(` on-${event}="${own}(${argument ? EVENT_VALUE : ''})"`)
     }
   }
-  const content = model.slots.includes(DEFAULT_SLOT) ? sentence(name) : ''
+  // With something of its own to see, as a header or a layout, a text would only be in the way.
+  const root = model.slots.includes(DEFAULT_SLOT) ? rootOf(source.components[name]!.html) : undefined
+  const content = root && !root.children.some(isSeen) ? sentence(name) : ''
   return { label: name, tag: name, html: `<${name}${attributes.join('')}>${content}</${name}>`, isNestable: model.slots.length > 0, ...(before.length > 0 && { before }) }
 }
 

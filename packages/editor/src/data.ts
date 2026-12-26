@@ -1,6 +1,7 @@
 import type { CompiledProject, ElementNode, Fixture, NodePath, Operation, ProjectSource } from '@onesight/core'
 import { BOOLEAN_ATTRIBUTES, getAttribute, indexedChildren, nodeAt, readContent, readFixtures, serialize } from '@onesight/core'
 import { countUses, freeName, printType } from './flow.js'
+import { sentence } from './palette.js'
 import { rootOf, textOf } from './tree.js'
 
 /** Something that a node can show: a value that the component already has, or a text of the site that it does not have yet. */
@@ -71,7 +72,7 @@ export function scopeAt(project: CompiledProject, html: string, component: strin
   for (let depth = 1; depth < path.length; depth++) {
     const around = nodeAt(root, path.slice(0, depth))
     const loop = around.type === 'element' && around.name === 'template' ? getAttribute(around, 'each')?.value : undefined
-    const [, name, of] = (loop?.kind === 'static' && /^\s*([\w$]+)\s+of\s+(\S+)\s*$/.exec(loop.value)) || []
+    const [, name, of] = (loop?.kind === 'static' && LOOP.exec(loop.value)) || []
     const list = of === undefined ? undefined : find(scope, types, of)
     if (name !== undefined && list?.type.endsWith('[]')) scope.push({ path: name, type: list.type.slice(0, -2), optional: false, value: (list.value as unknown[] | undefined)?.[0] })
   }
@@ -207,8 +208,91 @@ export function typeOfValues(values: readonly unknown[], name: string, types: Ma
   return { type, ops: [...ops, { op: 'setType', name: type, members }] }
 }
 
+const EXPRESSION = /^\s*\{\s*([A-Za-z_]\w*(?:\.\w+)*)\s*\}\s*$/
+/** What was written where something new goes: as it is, or of each thing that has it. */
+type Written = (holder: Record<string, unknown>) => unknown
+
+/**
+ * With something more in a type, the examples of the component would have nothing to show in its place. So each thing
+ * gets what was seen there, such as its title. What comes from the texts of the site stays as it is.
+ */
+class Fills {
+  readonly #place: Place
+  readonly #cases: Record<string, Fixture>
+  readonly #changed = new Set<string>()
+
+  constructor(place: Place) {
+    this.#place = place
+    this.#cases = structuredClone(readFixtures(place.source, place.component)) as Record<string, Fixture>
+  }
+
+  add(holder: string, member: string, written: Written): void {
+    const steps = this.#stepsTo(holder)
+    for (const [name, { props }] of Object.entries(this.#cases)) {
+      for (const thing of thingsIn(props, steps)) {
+        const value = Object.hasOwn(thing, member) || Object.hasOwn(thing, '$content') ? undefined : written(thing)
+        if (value === undefined) continue
+        thing[member] = value
+        this.#changed.add(name)
+      }
+    }
+  }
+
+  ops(): Operation[] {
+    return [...this.#changed].map((name) => ({ op: 'setFixture', name, fixture: this.#cases[name]! }))
+  }
+
+  /** `item.owner` → `items`, each one, `owner`. */
+  #stepsTo(path: string): (string | typeof EACH)[] {
+    const { source, component, path: at } = this.#place
+    const root = rootOf(source.components[component]!.html)
+    const lists = new Map<string, (string | typeof EACH)[]>()
+    const stepsTo = (known: string): (string | typeof EACH)[] => {
+      const [first, ...rest] = known.split('.')
+      return [...lists.get(first!) ?? [first!], ...rest]
+    }
+    for (let depth = 1; root && depth < at.length; depth++) {
+      const around = nodeAt(root, at.slice(0, depth))
+      const loop = around.type === 'element' && around.name === 'template' ? getAttribute(around, 'each')?.value : undefined
+      const [, name, of] = (loop?.kind === 'static' && LOOP.exec(loop.value)) || []
+      if (name !== undefined && of !== undefined) lists.set(name, [...stepsTo(of), EACH])
+    }
+    return stepsTo(path)
+  }
+}
+const EACH = Symbol('each one')
+const LOOP = /^\s*([\w$]+)\s+of\s+(\S+)\s*$/
+
+function thingsIn(props: unknown, steps: readonly (string | typeof EACH)[]): Record<string, unknown>[] {
+  let found: unknown[] = [props]
+  for (const one of steps) {
+    found = one === EACH ? found.filter(Array.isArray).flat() : found.map((value) => (value !== null && typeof value === 'object' ? (value as Record<string, unknown>)[one] : undefined))
+  }
+  return found.filter((value): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value))
+}
+
+/** What a text or an attribute shows now. */
+function writtenNow(place: Place, holder: string, now: string | undefined): Written {
+  const path = now === undefined ? undefined : EXPRESSION.exec(now)?.[1]
+  if (path === undefined) return () => (now === undefined || now.trim() === '' || now.includes('{') ? undefined : now)
+  if (path.startsWith(`${holder}.`) && !path.slice(holder.length + 1).includes('.')) return (thing) => plainValue(thing[path.slice(holder.length + 1)])
+  const { project, source, component, example } = place
+  const value = plainValue(find(scopeAt(project, source.components[component]!.html, component, place.path, example), membersOf(project.types), path)?.value)
+  return () => value
+}
+const plainValue = (value: unknown): string | undefined => (typeof value === 'string' || typeof value === 'number' ? String(value) : undefined)
+
+function writtenIn(place: Place, holder: string, member: string, attribute?: string): Written {
+  if (attribute !== undefined && BOOLEAN_ATTRIBUTES.has(attribute)) return () => true
+  const value = attribute === undefined ? undefined : getAttribute(place.node, attribute)?.value
+  const now = attribute === undefined ? textOf(place.node) : value?.kind === 'static' ? value.value : value?.kind === 'expression' && !value.condition.negated ? `{${value.condition.path.join('.')}}` : undefined
+  const written = writtenNow(place, holder, now)
+  const otherwise = attribute === undefined ? sentence(member) : attribute === 'href' ? '#' : undefined
+  return (thing) => written(thing) ?? otherwise
+}
+
 /** The path of a source, and what has to change before it can be used. A string says why it cannot be. */
-function bring(place: Place, source: Source): { path: string; type: string; value: unknown; ops: Operation[] } | string {
+function bring(place: Place, source: Source, attribute?: string): { path: string; type: string; value: unknown; ops: Operation[] } | string {
   const { source: { content, components }, project, component, path, example } = place
   const types = membersOf(project.types)
   const scope = scopeAt(project, components[component]!.html, component, path, example)
@@ -222,7 +306,9 @@ function bring(place: Place, source: Source): { path: string; type: string; valu
   if (owner && member !== undefined) {
     // The texts of the site may not have it, so it can be missing.
     const type = source.kind === 'boolean' ? 'boolean' : 'string'
-    return { path: source.key, type, value: undefined, ops: [{ op: 'setType', name: owner.type, members: { ...types.get(owner.type), [`${member}?`]: type } }] }
+    const fills = new Fills(place)
+    fills.add(holder!, member, type === 'boolean' ? () => true : writtenIn(place, holder!, member, attribute))
+    return { path: source.key, type, value: undefined, ops: [...fills.ops(), { op: 'setType', name: owner.type, members: { ...types.get(owner.type), [`${member}?`]: type } }] }
   }
   if (source.isNew) {
     const type = source.kind === 'boolean' ? 'boolean' : 'string'
@@ -268,7 +354,7 @@ export function addSection(place: Place, source: Source): Operation[] | string {
   return typeof brought === 'string' ? brought : brought.ops
 }
 export function connectAttribute(place: Place, name: string, source: Source): Operation[] | string {
-  const brought = bring(place, source)
+  const brought = bring(place, source, name)
   return typeof brought === 'string' ? brought : [...brought.ops, { op: 'setAttr', node: place.path, name, value: `{${brought.path}}` }]
 }
 
@@ -319,7 +405,8 @@ export function withNewProps(place: Place, operations: readonly Operation[]): Op
   const types = membersOf(project.types)
   const scope = scopeAt(project, source.components[component]!.html, component, path, example)
   const added: Operation[] = []
-  const add = (name: string, type: 'string' | 'boolean'): void => {
+  const fills = new Fills(place)
+  const add = (name: string, type: 'string' | 'boolean', attribute?: string): void => {
     const [holder, member] = split(name)
     if (holder === undefined || member === undefined) {
       if (scope.some((known) => known.path === name)) return
@@ -332,15 +419,17 @@ export function withNewProps(place: Place, operations: readonly Operation[]): Op
     if (!owner || !members || step(owner, types, member)) return
     types.set(owner.type, { ...members, [`${member}?`]: type })
     added.push({ op: 'setType', name: owner.type, members: types.get(owner.type)! })
+    fills.add(holder, member, writtenIn(place, holder, member, attribute))
   }
   for (const operation of operations) {
     if (operation.op === 'setText') for (const [, name] of operation.text.matchAll(/\{\s*([A-Za-z_]\w*(?:\.\w+)*)\s*\}/g)) add(name!, 'string')
     if (operation.op !== 'setAttr' || typeof operation.value !== 'string' || operation.name.startsWith('on-')) continue
     const name = /^\s*\{\s*!?([A-Za-z_]\w*(?:\.\w+)*)\s*\}\s*$/.exec(operation.value)?.[1]
     // What a component takes has its own type, which is not always one of these.
-    if (name !== undefined && !place.node.name.includes('-')) add(name, BOOLEAN_ATTRIBUTES.has(operation.name) ? 'boolean' : 'string')
+    if (name !== undefined && !place.node.name.includes('-')) add(name, BOOLEAN_ATTRIBUTES.has(operation.name) ? 'boolean' : 'string', operation.name)
   }
-  return added
+  // Before a new property, which goes in the examples too.
+  return [...fills.ops(), ...added]
 }
 
 const split = (path: string): [string, string] | [] => (path.includes('.') ? [path.slice(0, path.lastIndexOf('.')), path.slice(path.lastIndexOf('.') + 1)] : [])

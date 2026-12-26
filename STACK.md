@@ -251,6 +251,7 @@ Ctrl+K (or the tools above it) set strong, emphasis and link, and Shift+Enter br
 A `RichBlocks` also has tools for paragraphs, headings, lists and quotes. There, Enter starts another
 paragraph or item, Tab puts an item inside the one before, what is pasted is cleaned, and Escape
 or Ctrl+Enter ends and saves.
+A text of the example, such as the one of each thing of a list, is changed there too, and only in that example.
 
 With nothing selected (the "Design" button), the inspector has the values of the design system:
 colors, spaces, corners, text sizes, fonts, shadows and widths, sorted by what they are and what

@@ -399,15 +399,16 @@
     }
   }
 
-  const siteTextAt = (place: DataPath): ShownValue | undefined => {
+  /** A text of the site, or one of the example. */
+  const shownTextAt = (place: DataPath): ShownValue | undefined => {
     if (!view.value) return undefined
     const { fixtures, current, source: { content } } = view.value
     const shown = valueAt(place, fixtures[current]!, content, language.value)
-    return shown?.source.kind === 'content' && typeof shown.value === 'string' ? shown : undefined
+    return typeof shown?.value === 'string' ? shown : undefined
   }
-  const textAt = (place: DataPath): string | undefined => siteTextAt(place)?.value as string | undefined
+  const textAt = (place: DataPath): string | undefined => shownTextAt(place)?.value as string | undefined
   const saveText = async (place: DataPath, text: string): Promise<void> => {
-    const shown = siteTextAt(place)
+    const shown = shownTextAt(place)
     if (shown) await setValue(shown, text)
   }
   const literalAt = (path: NodePath): string | undefined => {

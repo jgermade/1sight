@@ -98,13 +98,11 @@ describe('canvas', () => {
 })
 
 describe('editing', () => {
-  it('changes a text from the canvas, escaping what is not markup', async () => {
+  it('changes a text, escaping what is not markup', async () => {
     await open('user-list')
     const before = await file('user-list/user-list.html')
-    const box = (await preview('h2').boundingBox())!
-    await page.mouse.dblclick(box.x + 10, box.y + box.height / 2)
-    await expect.poll(() => field('Content').evaluate((element) => element === document.activeElement)).toBe(true)
-    await page.keyboard.type('{title} <3 & more')
+    await pick('h2')
+    await field('Content').fill('{title} <3 & more')
     await page.keyboard.press('Enter')
     await expect.poll(() => preview('h2').textContent()).toBe('Team <3 & more')
     expect(await file('user-list/user-list.html')).toBe(before.replace('<h2>{title}</h2>', '<h2>{title} &lt;3 &amp; more</h2>'))

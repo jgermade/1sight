@@ -66,6 +66,22 @@ it('creates the data that does not exist yet', async () => {
   await connect('Connect href', 'link.url')
   await expect.poll(html).toContain('<a href="{link.url}">')
   expect(await file('types.ts')).toMatch(/interface Link \{\n {2}id: string\n {2}title: string\n {2}url\?: string\n\}/)
+  // The examples have what was seen in its place, so nothing disappears.
+  await expect.poll(() => preview('a').first().getAttribute('href')).toBe('#')
+  await field('Content').fill('{link.label}')
+  await field('Content').press('Enter')
+  await expect.poll(html).toContain('>{link.label}</a>')
+  await expect.poll(() => preview('a').allTextContents()).toEqual(['Link', 'Link', 'Link'])
+  // Written over one of them, only that one changes, and it is still of the list.
+  await row('0').click()
+  const second = (await preview('a').nth(1).boundingBox())!
+  await page.mouse.dblclick(second.x + second.width / 2, second.y + second.height / 2)
+  await preview('a [contenteditable]').waitFor()
+  await page.keyboard.type('Prices')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => preview('a').allTextContents()).toEqual(['Link', 'Prices', 'Link'])
+  expect(await html()).toContain('>{link.label}</a>')
+  await row('0.0.0').click()
   await connect('Show only if…', 'isOpen')
   await expect.poll(html).toContain('<template if="isOpen">')
   // What is shown only if there is one can be missing.
