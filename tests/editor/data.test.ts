@@ -14,7 +14,7 @@ const connect = async (what: string, search: string): Promise<void> => {
 /** It is what is selected when it is there. */
 const insert = async (name: string, tag: string): Promise<void> => {
   await page.locator('.insert').getByRole('button', { name, exact: true }).click()
-  await page.getByRole('treeitem', { name: tag, selected: true }).waitFor()
+  await page.getByRole('treeitem', { name: tag, exact: true, selected: true }).waitFor()
 }
 const html = (): Promise<string> => file('team-card/team-card.html')
 const start = async (): Promise<void> => {
@@ -34,6 +34,7 @@ it('takes the texts of the site, one by one and as a list', async () => {
   await start()
   await insert('Heading', 'h2')
   await field('Kind of element').selectOption('h1')
+  await page.getByRole('treeitem', { name: 'h1', exact: true, selected: true }).waitFor()
   await connect('Connect Text', 'equipo')
   await preview('h1 em').waitFor()
 
@@ -52,6 +53,24 @@ it('takes the texts of the site, one by one and as a list', async () => {
   await inspector().getByRole('button', { name: 'Stop repeating' }).click()
   await expect.poll(html).not.toContain('each=')
   expect(await html()).toContain('<li>Uno</li>')
+}, 30_000)
+
+it('keeps what is open while the element becomes another', async () => {
+  await start()
+  await insert('Heading', 'h2')
+  let save = (): void => undefined
+  const isOpen = new Promise<void>((resolve) => { save = resolve })
+  await page.route('**/api/ops', async (route) => {
+    await isOpen
+    await route.continue()
+  }, { times: 1 })
+  await field('Kind of element').selectOption('h1')
+  await inspector().getByRole('button', { name: 'Connect Text', exact: true }).click()
+  await page.getByLabel('Find for Text').fill('title')
+  save()
+  await page.getByRole('treeitem', { name: 'h1', exact: true, selected: true }).waitFor()
+  await page.getByLabel('Find for Text').press('Enter')
+  await expect.poll(html).toContain('<h1>{title}</h1>')
 }, 30_000)
 
 it('creates the data that does not exist yet', async () => {
@@ -101,6 +120,7 @@ it('creates the data that does not exist yet', async () => {
   await row('0').click()
   await insert('Text', 'p')
   await connect('Connect Text', 'note')
+  await expect.poll(html).toContain('<p>{note}</p>')
   await connect('Show only if…', 'note')
   await expect.poll(html).toContain('note?: string')
   expect(await html()).toContain('<template if="note"><p>{note}</p></template>')
