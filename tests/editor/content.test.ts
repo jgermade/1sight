@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { allow, directory, field, file, fill, open, page, pick, preview, selectedNode } from './harness.js'
+import { allow, directory, field, file, fill, open, page, pick, preview, selectedNode, settled } from './harness.js'
 
 describe('the texts of the site', () => {
   const ES = "# Equipo\ntitle: Equipo   # en la cabecera\npeople:\n- id: a\n  name: 'Ana'\n  email: a@example.com\n- id: b\n  name: Blas\n  email: b@example.com\n"
@@ -162,6 +162,7 @@ describe('the texts of the site', () => {
     // The copy is selected.
     await page.keyboard.press('Alt+ArrowDown')
     await expect.poll(names).toEqual(['Blas', 'Ana', 'Blas'])
+    await settled()
     await page.keyboard.press('Delete')
     await expect.poll(names).toEqual(['Blas', 'Ana'])
     expect(await file('user-list/user-list.html')).toContain('each="user of users"')

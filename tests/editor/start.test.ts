@@ -1,7 +1,7 @@
 import { mkdir, rm, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { directory, file, page, pick, preview, server } from './harness.js'
+import { directory, file, page, pick, preview, server, settled } from './harness.js'
 
 it('goes from an empty directory to a page', async () => {
   for (const name of await readdir(directory)) await rm(join(directory, name), { recursive: true })
@@ -14,6 +14,7 @@ it('goes from an empty directory to a page', async () => {
 
   const insert = page.locator('.insert')
   await insert.getByRole('button', { name: 'Heading' }).click()
+  await settled()
   await insert.getByRole('button', { name: 'Text', exact: true }).click()
   await preview('p').waitFor()
   // The bar of the text is over the heading.

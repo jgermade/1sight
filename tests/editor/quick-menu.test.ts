@@ -147,6 +147,34 @@ describe('quick menu', () => {
     expect(await css('app-button')).toContain('background: var(--color-accent)')
   })
 
+  it('starts a change from the one before, although it is still being saved', async () => {
+    await writeFile(join(directory, 'app-button/app-button.css'), '.button { background-image: linear-gradient(135deg, red, gold 50%, blue) }\n')
+    await open('app-button')
+    await pick('button')
+    await menu().getByRole('button', { name: 'Background' }).click()
+    const answers: (() => void)[] = []
+    // Nor by the notice of a change in the files.
+    await page.route('**/api/project', () => undefined)
+    // They are saved, but the editor does not know it until it is told.
+    await page.route('**/api/ops', async (route) => {
+      const response = await route.fetch()
+      await new Promise<void>((resolve) => { answers.push(resolve) })
+      await route.fulfill({ response })
+    })
+    const stop = menu().getByRole('slider', { name: 'Color 2' })
+    await stop.press('ArrowRight')
+    await expect.poll(() => answers.length).toBe(1)
+    await stop.press('Delete')
+    answers[0]!()
+    await expect.poll(() => answers.length).toBe(2)
+    await page.waitForTimeout(100)
+    await menu().getByRole('slider', { name: 'Angle' }).fill('90')
+    answers[1]!()
+    await expect.poll(() => answers.length).toBe(3)
+    answers[2]!()
+    await expect.poll(() => css('app-button')).toContain('linear-gradient(90deg, red, blue)')
+  })
+
   it('puts an image of the site behind, and places it', async () => {
     await writeFile(join(directory, 'onesight.json'), '{ "public": "public" }')
     await mkdir(join(directory, 'public'))
