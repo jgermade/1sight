@@ -82,7 +82,8 @@ fn print_component(model: &ComponentModel, printer: &mut Printer) -> Result<Stri
     let imports = instances.iter().map(|name| format!("  const {} = await import('../{name}/{name}.html')\n", pascal_case(name)));
     let imports: String = imports.collect();
     let imports = if code::hears_away(model) { format!("  await import('../away')\n{imports}") } else { imports };
-    let imports = if code::has_chart(model) { format!("  const {{ drawChart }} = await import('../chart')\n{imports}") } else { imports };
+    let imports =
+        if code::has_chart(model) { format!("  const {{ {} }} = await import('../chart')\n{imports}", code::chart_functions(model)) } else { imports };
     let signature = if props.is_empty() { ":setup".into() } else { format!(":setup=\"{{ {} }}\"", props.join(", ")) };
     let css = scope_css(&model.css, &model.name, &model.rich)?;
     let mut parts = vec![

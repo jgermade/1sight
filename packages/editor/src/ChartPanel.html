@@ -1,12 +1,14 @@
 <!-- What a chart shows, and how it is drawn. -->
-<script :setup="{ place }: { place: Place }" lang="ts">
+<script :setup="{ place, tokens }: { place: Place; tokens: string }" lang="ts">
   import type { NodePath, Operation } from '@onesight/core'
   import type { Place } from './data'
 
   const AppIcon = await import('./AppIcon.html')
   const ValueField = await import('./ValueField.html')
-  const { getAttribute } = await import('@onesight/core')
-  const { chartKey, chartSources } = await import('./charts')
+  const { getAttribute, styleRules } = await import('@onesight/core')
+  const { offeredFor, resolveValue } = await import('./design')
+  const { designValues } = await import('@onesight/core')
+  const { chartKey, chartSources, chartTexts, classOfSeries, roomForAxes, seriesOf } = await import('./charts')
 
   const KINDS = [
     { name: 'line', label: 'Line', icon: 'chartLine' }, { name: 'area', label: 'Area', icon: 'chart' },
@@ -22,26 +24,72 @@
   /** One number alone is for a ring. */
   $: sources = $raw(chartSources(place).filter(({ isList, key }) => isList || kind === 'ring' || key === now))
 
-  const set = (changes: Readonly<Record<string, string | null>>): void => {
+  $: series = $raw(seriesOf(node))
+  /** The numbers that each thing of the list has. */
+  $: numbers = $raw(kind === 'ring' ? [] : sources.filter(({ values, of }) => of !== undefined && `{${values}}` === written(place, 'values')).map(({ of }) => of!))
+  $: texts = $raw(kind === 'ring' ? [] : chartTexts(place))
+  $: isStacked = getAttribute(node, 'stacked') !== undefined
+  $: css = place.source.components[place.component]!.css
+  $: offered = $raw(offeredFor('color', tokens, getComputedStyle(document.documentElement)))
+  const colorOf = (from: string, of: string): string =>
+    styleRules(from).findLast(({ selector, media }) => selector === `.${classOfSeries(of)}` && media === undefined)?.declarations.get('color') ?? ''
+  const paint = (of: string, color: string): void => {
+    $emit('change', [{ op: 'setStyle', selector: `.${classOfSeries(of)}`, declarations: { color: color.trim() || null } }])
+  }
+
+  const set = (changes: Readonly<Record<string, string | true | null>>, before: readonly Operation[] = []): void => {
     const path: NodePath = place.path
     const ops = Object.entries(changes).filter(([name, value]) => value !== null || getAttribute(node, name) !== undefined)
       .map(([name, value]): Operation => ({ op: 'setAttr', node: path, name, value }))
-    if (ops.length > 0) $emit('change', ops)
+    if (ops.length > 0) $emit('change', [...before, ...ops])
   }
   const choose = (key: string): void => {
     const source = sources.find((one) => one.key === key)
-    if (source) set({ values: `{${source.values}}`, of: source.of ?? null })
+    if (!source) return
+    const isSame = `{${source.values}}` === written(place, 'values')
+    set({ values: `{${source.values}}`, of: source.of ?? null, stacked: null, ...(!isSame && { labels: null }) })
   }
+  const setKind = (name: string): void => set({
+    kind: name,
+    ...(name === 'line' && { stacked: null }),
+    ...(name === 'ring' && { min: null, stacked: null, labels: null, ticks: null, of: series[0] ?? null }),
+  })
+  /** In the order of the data. The last one stays. */
+  const toggle = (of: string): void => {
+    const next = numbers.filter((name) => (name === of) !== series.includes(name))
+    if (next.length > 0) set({ of: next.join(' '), ...(next.length === 1 && { stacked: null }) })
+  }
+  const setAxis = (name: string, value: string): void => set({ [name]: value || null }, value ? roomForAxes(place) : [])
 </script>
 
 <section class="group" aria-label="Chart">
   <h3>Chart</h3>
   <div class="value"><span class="label">Kind</span><div class="choices chart-kinds" role="group" aria-label="Kind of chart">
-    <button :each="one in KINDS" :key="one.name" type="button" :title="one.label" :aria-label="one.label" :aria-pressed="kind === one.name" @click="set({ kind: one.name, ...(one.name === 'ring' && { min: null }) })"><AppIcon :name="one.icon" /></button>
+    <button :each="one in KINDS" :key="one.name" type="button" :title="one.label" :aria-label="one.label" :aria-pressed="kind === one.name" @click="setKind(one.name)"><AppIcon :name="one.icon" /></button>
   </div></div>
   <label class="value"><span>Shows</span>
     <select :value="now" @change="choose($event.target.value)">
       <option :each="source in sources" :key="source.key" :value="source.key">{{ source.label }}</option>
+    </select>
+  </label>
+  <div :if="numbers.length > 1" class="value"><span class="label">Series</span><div class="chart-series" role="group" aria-label="Series">
+    <label :each="of in numbers" :key="of" class="hint"><input type="checkbox" :checked="series.includes(of)" @change="toggle(of)"> {{ of }}</label>
+    <label :if="series.length > 1 && kind !== 'line'" class="hint"><input type="checkbox" :checked="isStacked" @change="set({ stacked: isStacked ? null : true })"> One over the other</label>
+  </div></div>
+  <ValueField
+    :each="of in series.length > 1 ? series : []" :key="of" :label="`Color of ${of}`" :now="colorOf(css, of)" placeholder="as the text"
+    :swatch="resolveValue(colorOf(css, of) || 'transparent', new Map(designValues(tokens).map(({ name, value }) => [name, value])))" kind="color" :offered="offered" @commit="paint(of, $event.detail)"
+  />
+  <label :if="texts.length > 0" class="value"><span>Texts below</span>
+    <select :value="written(place, 'labels')" @change="setAxis('labels', $event.target.value)">
+      <option value="">None</option>
+      <option :each="text in texts" :key="text" :value="text">{{ text }}</option>
+    </select>
+  </label>
+  <label :if="kind !== 'ring'" class="value"><span>Scale</span>
+    <select :value="written(place, 'ticks')" @change="setAxis('ticks', $event.target.value)">
+      <option value="">Without numbers</option>
+      <option :each="count in ['2', '3', '4', '5', '6', '8', '10']" :key="count" :value="count">{{ count }} steps</option>
     </select>
   </label>
   <ValueField :if="kind !== 'ring'" label="From" :now="written(place, 'min')" :placeholder="kind === 'line' ? 'the least' : '0'" @commit="set({ min: $event.detail.trim() || null })" />

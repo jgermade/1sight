@@ -29,8 +29,19 @@ pub enum ChartKind {
     Ring,
 }
 
+impl ChartKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Line => "line",
+            Self::Area => "area",
+            Self::Bars => "bars",
+            Self::Ring => "ring",
+        }
+    }
+}
+
 /// The attributes of a `<chart>` that are not of its `<svg>`.
-pub const CHART_ATTRIBUTES: [&str; 5] = ["kind", "values", "of", "min", "max"];
+pub const CHART_ATTRIBUTES: [&str; 8] = ["kind", "values", "of", "stacked", "min", "max", "labels", "ticks"];
 
 pub const DEFAULT_SLOT: &str = "default";
 

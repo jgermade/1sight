@@ -45,7 +45,7 @@ fn print_component(model: &ComponentModel, is_application: bool) -> String {
         script.push(format!("import {{ {}linkTo }} from '../links.svelte'", if is_heard { "also, " } else { "" }));
     }
     if code::has_chart(model) {
-        script.push(code::IMPORT_CHART.into());
+        script.push(code::import_chart(model));
     }
     if code::hears_away(model) {
         script.push("import '../away'".into());

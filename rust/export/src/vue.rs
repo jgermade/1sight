@@ -43,7 +43,7 @@ fn print_component(model: &ComponentModel, is_application: bool, has_marks: bool
         script.push("import { linkTo } from '../links'".into());
     }
     if code::has_chart(model) {
-        script.push(code::IMPORT_CHART.into());
+        script.push(code::import_chart(model));
     }
     if code::hears_away(model) {
         script.push("import '../away'".into());

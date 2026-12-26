@@ -3,7 +3,7 @@ import type {
   ModelChart, ModelValue, NodePath, ResolvedCondition, ResolvedPath,
 } from '@onesight/core'
 import { watchAway } from './away.js'
-import { drawChart } from './chart.js'
+import { drawChart, drawLabels, drawTicks } from './chart.js'
 import { compileStatic, scopeAttribute, scopeCss, scopeValue } from '@onesight/core'
 
 export { watchAway }
@@ -129,7 +129,8 @@ class Renderer {
         const value = read(node.list, frame.scope) ?? []
         const list = node.chart ? shapesOf(node.chart, value, frame.scope) : value as readonly unknown[]
         const path = placeIn(node.list.path, frame.items)
-        const place = placeOf(node.list, frame.places)
+        // What a chart writes is not a value of the props that can be changed there.
+        const place = node.chart ? undefined : placeOf(node.list, frame.places)
         return list.flatMap((item, index) => {
           const scope = new Map(frame.scope).set(node.variable, item)
           const items = new Map(frame.items).set(node.variable, [...path, String(index)])
@@ -241,11 +242,15 @@ function read({ path }: ResolvedPath, scope: Scope): unknown {
   return rest.reduce<unknown>((value, name) => (value as Record<string, unknown> | null | undefined)?.[name], scope.get(first))
 }
 
-function shapesOf({ part, of, min, max }: ModelChart, value: unknown, scope: Scope): readonly unknown[] {
+function shapesOf({ draws, part, of, series, stacked, ticks, min, max }: ModelChart, value: unknown, scope: Scope): readonly unknown[] {
   const list = Array.isArray(value) ? value : [value]
   const limit = (given: ModelValue<unknown> | undefined): number | undefined =>
     (given && (given.kind === 'static' ? given.value : evaluate(given.condition, scope)) as number | undefined) ?? undefined
-  return drawChart(part, of ? list.map((item) => read(of, new Map([['item', item]])) as number) : list, limit(min), limit(max))
+  const row = (item: unknown): unknown[] => of.map((path) => read(path, new Map([['item', item]])))
+  if (draws === 'labels') return drawLabels(part, list.map((item) => row(item)[0] as string))
+  const rows = of.length > 0 ? list.map((item) => row(item) as number[]) : list
+  const options = { series, stacked, min: limit(min), max: limit(max), ...(ticks !== undefined && { ticks }) }
+  return draws === 'ticks' ? drawTicks(part, rows, options) : drawChart(part, rows, options)
 }
 
 function test(condition: ResolvedCondition, scope: Scope): boolean {

@@ -1095,7 +1095,7 @@
         <button type="button" aria-label="Delete" title="Delete (Delete)" @click="remove()"><AppIcon name="trash" /></button>
       </div>
     </header>
-    <ChartPanel :each="it in dataPlace.value.filter(({ place }) => place.node.name === 'chart')" :key="it.key" :place="it.place" @change="change($event.detail)" />
+    <ChartPanel :each="it in dataPlace.value.filter(({ place }) => place.node.name === 'chart')" :key="it.key" :place="it.place" :tokens="tokens.value" @change="change($event.detail)" />
     <ValuesPanel
       :each="it in selectedValues.value.length > 0 ? inspected.value : []" :key="`${it.key} ${language.value} ${view.value?.current}`"
       :values="selectedValues.value" :language="language.value" @change="setValue($event.detail[0], $event.detail[1])"

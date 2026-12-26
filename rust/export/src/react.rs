@@ -68,7 +68,7 @@ fn print_component(model: &ComponentModel, printer: &mut Printer) -> String {
         imports.push(format!("import {{ {}useLinks }} from '../links'", if is_heard { "also, " } else { "" }));
     }
     if code::has_chart(model) {
-        imports.push(code::IMPORT_CHART.into());
+        imports.push(code::import_chart(model));
     }
     if code::hears_away(model) {
         imports.push("import { hears } from '../hears'".into());

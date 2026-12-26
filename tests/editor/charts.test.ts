@@ -51,3 +51,38 @@ it('takes an example when there is nothing to draw', async () => {
   await expect.poll(html).toContain('values="{values}"')
   await expect.poll(() => preview('svg .line').count()).toBe(1)
 })
+
+it('has several series, with their colors, and axes', async () => {
+  await writeFile(join(directory, 'types.ts'), `${await file('types.ts')}\nexport interface Sale {\n  id: string\n  month: string\n  web: number\n  store: number\n}\n`)
+  await write(' props="sales: Sale[]"', { sales: [{ id: 'a', month: 'Jan', web: 30, store: 12 }, { id: 'b', month: 'Feb', web: 90, store: 40 }] })
+  await open('sales-card')
+  await insert()
+  await chart().getByRole('button', { name: 'Bars' }).click()
+  await chart().getByRole('checkbox', { name: 'store' }).check()
+  await expect.poll(html).toContain('of="web store"')
+  await expect.poll(() => preview('svg .bar').count()).toBe(4)
+  await chart().getByRole('checkbox', { name: 'One over the other' }).check()
+  await expect.poll(html).toContain(' stacked')
+
+  await field('Color of store').fill('rgb(230, 140, 80)')
+  await field('Color of store').press('Enter')
+  await expect.poll(() => preview('.bar.store').first().evaluate((bar) => getComputedStyle(bar).fill)).toBe('rgb(230, 140, 80)')
+
+  await expect.poll(() => field('Color of store').inputValue()).toBe('rgb(230, 140, 80)')
+
+  await chart().getByLabel('Texts below').selectOption('month')
+  await expect.poll(() => preview('svg .label').allTextContents()).toEqual(['Jan', 'Feb'])
+  await chart().getByLabel('Scale').selectOption('3')
+  await expect.poll(() => preview('svg .tick').allTextContents()).toEqual(['0', '50', '100', '150'])
+  // There is a place for the texts, once.
+  expect(await file('sales-card/sales-card.css')).toMatch(/^\.store \{[^}]*\}\s*\.chart \{[^}]*padding: 8px 8px 28px 44px;\s*\}\s*$/)
+
+  // The rules of the series can be chosen, but the one of the chart is first.
+  await writeFile(join(directory, 'sales-card/sales-card.css'), `${await file('sales-card/sales-card.css')}.web {\n  color: navy;\n}\n`)
+  await expect.poll(() => field('Rule').locator('option').allTextContents()).toEqual(['.store', '.chart', '.web'])
+  expect(await field('Rule').inputValue()).toBe('.chart')
+
+  // A ring has one series, and no axes.
+  await chart().getByRole('button', { name: 'Ring' }).click()
+  await expect.poll(html).toContain('<chart kind="ring" values="{sales}" of="web" class="chart"></chart>')
+})

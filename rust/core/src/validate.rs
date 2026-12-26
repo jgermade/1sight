@@ -513,10 +513,34 @@ impl ComponentChecker<'_, '_> {
             self.report("invalid-chart", "A <chart> has no content: its texts go next to it.", node.span().or(element.span));
         }
         let mut fail = |message: String, span: Option<Span>| self.report("invalid-chart", message, span.or(element.span));
-        if kind == ChartKind::Ring
-            && let Some(min) = element.attribute("min")
+        for (name, message) in [
+            ("min", "A ring always starts at 0, so it has no \"min\"."),
+            ("stacked", "A ring has one series, so there is nothing to stack."),
+            ("labels", "A ring has no axis. Its texts go next to it."),
+            ("ticks", "A ring has no axis. Its texts go next to it."),
+        ] {
+            if kind == ChartKind::Ring
+                && let Some(attribute) = element.attribute(name)
+            {
+                fail(message.into(), attribute.span);
+            }
+        }
+        if let Some(stacked) = element.attribute("stacked") {
+            let is_on = match &stacked.value {
+                AttributeValue::Bare => true,
+                AttributeValue::Static { value } => value.is_empty() || value == "stacked",
+                AttributeValue::Expression { .. } => false,
+            };
+            if !is_on {
+                fail("\"stacked\" is written alone, without a value, or left out.".into(), stacked.span);
+            } else if kind == ChartKind::Line {
+                fail("Only bars and areas are stacked: a line over another would say what it is not.".into(), stacked.span);
+            }
+        }
+        if let Some(ticks) = element.attribute("ticks")
+            && !static_value(ticks)?.parse::<u32>().is_ok_and(|ticks| (1..=20).contains(&ticks))
         {
-            fail("A ring always starts at 0, so it has no \"min\".".into(), min.span);
+            fail("\"ticks\" is at most how many steps the scale has, from 1 to 20.".into(), ticks.span);
         }
         let Some(values) = element.attribute("values") else {
             fail("A <chart> needs its \"values\", as {sales}.".into(), None);
@@ -543,35 +567,63 @@ impl ComponentChecker<'_, '_> {
         }
         let Some(list) = list else { return Ok(()) };
         let of = element.attribute("of");
-        let (found, span) = match (&list.kind, of) {
-            (Type::Array { of: item }, Some(of)) => {
-                let Some(path) = parse_path(static_value(of)?) else {
-                    self.report("invalid-chart", "\"of\" is where the number is in each thing of the list, as amount.", of.span);
-                    return Ok(());
-                };
-                let inner = Members::from_iter([("item".to_owned(), Member { kind: (**item).clone(), optional: false })]);
-                let steps = [vec!["item".to_owned()], path].concat();
-                (resolve_path(&steps, &inner, self.types), of.span)
-            }
-            (Type::Array { of: item }, None) => (required((**item).clone()), values.span),
+        let labels = element.attribute("labels");
+        let Type::Array { of: item } = &list.kind else {
             // One number alone is for a ring, or a bar.
-            (_, None) => (Some(list), values.span),
-            (_, Some(of)) => {
-                self.report("invalid-chart", "\"of\" needs a list.", of.span);
-                return Ok(());
+            if let Some(attribute) = of.or(labels) {
+                self.report("invalid-chart", format!("\"{}\" needs a list.", attribute.name), attribute.span);
+            } else {
+                self.check_chart_value(Some(&list), None, values.span);
             }
+            return Ok(());
         };
-        if !matches!(&found, Some(Member { kind: Type::Number, optional: false })) {
-            let message = match (of, &found) {
-                (Some(of), None) => format!("The things of the list have no \"{}\".", static_value(of)?),
-                (_, Some(Member { kind: Type::Number, .. })) => "Every value of a <chart> must be there: this one can be missing.".into(),
-                (None, Some(Member { kind: Type::Named { .. }, .. })) => "Say with \"of\" which number of each thing is shown, as of=\"amount\".".into(),
-                (_, Some(Member { kind, .. })) => format!("A <chart> shows numbers, and this is {}.", describe(kind)),
-                (None, None) => "A <chart> shows numbers.".into(),
+        let inner = Members::from_iter([("item".to_owned(), Member { kind: (**item).clone(), optional: false })]);
+        let find = |text: &str| -> Option<Option<Member>> {
+            let path = parse_path(text)?;
+            Some(resolve_path(&[vec!["item".to_owned()], path].concat(), &inner, self.types))
+        };
+        if let Some(labels) = labels {
+            let text = static_value(labels)?.trim();
+            let problem = match find(text) {
+                None => Some("\"labels\" is where the text is in each thing of the list, as month.".to_owned()),
+                Some(None) => Some(format!("The things of the list have no \"{text}\".")),
+                Some(Some(member)) if member.optional || !is_printable(&member.kind) => Some("A label is a text or a number that is always there.".into()),
+                _ => None,
             };
-            self.report("invalid-chart", message, span);
+            problem.into_iter().for_each(|problem| self.report("invalid-chart", problem, labels.span));
+        }
+        let Some(of) = of else {
+            self.check_chart_value(required((**item).clone()).as_ref(), None, values.span);
+            return Ok(());
+        };
+        let names: Vec<&str> = static_value(of)?.split_whitespace().collect();
+        if names.is_empty() || names.iter().any(|name| find(name).is_none()) {
+            self.report("invalid-chart", "\"of\" is where the number is in each thing of the list, as amount.", of.span);
+            return Ok(());
+        }
+        if kind == ChartKind::Ring && names.len() > 1 {
+            self.report("invalid-chart", "A ring has one series: each thing of the list is a part of it.", of.span);
+        }
+        if (1..names.len()).any(|index| names[..index].contains(&names[index])) {
+            self.report("invalid-chart", "The same series is twice in \"of\".", of.span);
+        }
+        let found: Vec<Option<Member>> = names.iter().map(|name| find(name).flatten()).collect();
+        for (name, member) in names.iter().zip(&found) {
+            self.check_chart_value(member.as_ref(), Some(name), of.span);
         }
         Ok(())
+    }
+
+    fn check_chart_value(&mut self, found: Option<&Member>, name: Option<&str>, span: Option<Span>) {
+        let message = match (name, found) {
+            (_, Some(Member { kind: Type::Number, optional: false })) => return,
+            (Some(name), None) => format!("The things of the list have no \"{name}\"."),
+            (_, Some(Member { kind: Type::Number, .. })) => "Every value of a <chart> must be there: this one can be missing.".into(),
+            (None, Some(Member { kind: Type::Named { .. }, .. })) => "Say with \"of\" which number of each thing is shown, as of=\"amount\".".into(),
+            (_, Some(Member { kind, .. })) => format!("A <chart> shows numbers, and this is {}.", describe(kind)),
+            (None, None) => "A <chart> shows numbers.".into(),
+        };
+        self.report("invalid-chart", message, span);
     }
 
     fn visit_element(&mut self, element: &ElementNode, context: &Context) {

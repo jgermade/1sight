@@ -208,9 +208,17 @@ targets runs later: put the condition there.
 - `min` and `max` are a number or a path. Without them they come from the values: a line goes from the least to the
   most, and an area and bars always count 0. What is out of them is cut. In a ring the whole is the sum, or `max` if it
   is more, and then the part that is left is drawn too. It has no `min`.
-- It has no content. Its texts, such as the months or a legend, are elements next to it.
+- Several series go in `of`, one after another: `of="web store"`. They share the scale, and bars are side by side. With
+  `stacked`, alone and only for bars and areas, each series starts where the one before ends. A ring has one series.
+- The shapes of each of several series also have its name as a class (`total.value` is `total-value`), and take their color from
+  `color`. So `.store { color: orange }` is for them and for a legend with `class="store"`. Until then they are lighter ones of the same color.
+- `labels="month"` writes a text or number of each thing under it, and `ticks="4"` the numbers of the scale with a line for each one. It is at most
+  how many steps there are: the scale goes from one round number to another, unless `min` or `max` say it. They are for all but a ring.
+  These texts are out of the box of the shapes, so the chart needs a `padding`, and `box-sizing: border-box` with it. Its height is then 200 pixels
+  until the CSS says another.
+- It has no content. A legend is elements next to it.
 - In the page it is an `<svg>`, so in the CSS it is `svg` or its class, and never `chart`. It takes its color from `color` and any width and
-  height, and without them it is as wide as its place. Its shapes can be styled too: `.line`, `.area`, `.bar`, `.ring` and `.rest`, as in
+  height, and without them it is as wide as its place. Its shapes can be styled too: `.line`, `.area`, `.bar`, `.ring` and `.rest`, and `.grid`, `.tick` and `.label` of the axes, as in
   `.sales .line { stroke-width: 3 }` or `.ring:nth-of-type(2) { stroke: orange }`.
 - With an `aria-label` it is an image with that name. Without one it is hidden from who does not see it.
 - The exported code draws it with `chart.ts`, a small file next to the components. There is no library.

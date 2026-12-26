@@ -13,8 +13,10 @@ The format:
 - <template if="path"> or <template if="!path">. There is no else. Inside, the path is not optional (except in a list, a handler or a slot).
 - <template each="user of users" key="user.id">. The key is required.
 - <chart kind="area" values="{sales}" of="amount" aria-label="Sales"></chart> draws data: line, area, bars or ring, with "min" and "max" if they
-  do not come from the values. A share is <chart kind="ring" values="{share}" max="100"></chart>. It has no content: its texts are elements next to it.
-  In the CSS it is svg or its class, colored with "color", and has .line, .area, .bar, .ring and .rest inside. Do not compute coordinates in the data.
+  do not come from the values. A share is <chart kind="ring" values="{share}" max="100"></chart>. It has no content: a legend is elements next to it.
+  Several series are of="web store", stacked if they add up, each one with its name as a class: .store { color: … } colors it and its legend.
+  labels="month" ticks="4" are its axes, which need box-sizing: border-box and a padding such as 8px 8px 28px 44px in the chart.
+  In the CSS it is svg or its class, colored with "color", and has .line, .area, .bar, .ring, .rest, .grid, .tick and .label inside. Do not compute coordinates in the data.
 - <slot></slot> and <slot name="footer">fallback</slot>, each once and never inside a list.
 - on-click="select(user.id)" emits the event "select". One argument at most: a path, $value (the
   value of a field) or $checked. Inline handlers and styles are not allowed.

@@ -48,8 +48,8 @@
   }
   $: rules = $raw(styleRules(css).filter(({ selector }) => matches(selector) || matchesInside(selector)))
   $: suggestion = ownSelector(node, root)
-  /** The plain look, not the one of a variant or a state. */
-  $: plain = $raw(rules.findLast(({ selector, media }) => media === undefined && !/[[:]/.test(selector)))
+  /** The plain look, not the one of a variant, a state or something inside. */
+  $: plain = $raw(rules.findLast(({ selector, media }) => media === undefined && matches(selector) && !/[[:]/.test(selector)))
   $: narrow = media === undefined ? undefined : $raw({ selector: plain?.selector ?? suggestion, media })
 
   const targetsOf = (known: readonly StyleRule[], own: string, small: Target | undefined): Target[] => {

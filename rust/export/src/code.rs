@@ -6,7 +6,8 @@ use onesight_core::css::{scope_attribute, scope_css};
 use onesight_core::diagnostics::FormatError;
 use onesight_core::json::print_number;
 use onesight_core::model::{
-    AttributeText, CompiledProject, ComponentModel, ModelElement, ModelLink, ModelNode, ModelValue, named_types, pascal_case, print_resolved, walk_model,
+    AttributeText, ChartDraws, CompiledProject, ComponentModel, ModelElement, ModelLink, ModelNode, ModelValue, named_types, pascal_case, print_resolved,
+    walk_model,
 };
 use onesight_core::semantics::DEFAULT_SLOT;
 use onesight_core::text::{is_space, utf16_len};
@@ -44,7 +45,24 @@ pub fn has_chart(model: &ComponentModel) -> bool {
     found
 }
 
-pub const IMPORT_CHART: &str = "import { drawChart } from '../chart'";
+/// The functions of `chart.ts` that a component calls.
+pub fn chart_functions(model: &ComponentModel) -> String {
+    let mut found = BTreeSet::new();
+    walk_model(std::slice::from_ref(&model.root), &mut |node| {
+        if let ModelNode::Each { chart: Some(chart), .. } = node {
+            found.insert(match chart.draws {
+                ChartDraws::Shapes => "drawChart",
+                ChartDraws::Labels => "drawLabels",
+                ChartDraws::Ticks => "drawTicks",
+            });
+        }
+    });
+    found.into_iter().collect::<Vec<_>>().join(", ")
+}
+
+pub fn import_chart(model: &ComponentModel) -> String {
+    format!("import {{ {} }} from '../chart'", chart_functions(model))
+}
 
 /// What tells `escape` and `outside`, if something hears them.
 pub fn add_away(result: &mut ExportResult, project: &CompiledProject) {

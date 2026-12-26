@@ -79,9 +79,13 @@ export interface ModelInstance {
 }
 
 export interface ModelChart {
+  readonly draws: 'shapes' | 'ticks' | 'labels'
   readonly part: 'line' | 'area' | 'edge' | 'bars' | 'ring'
-  /** Where the number is in each `item`. */
-  readonly of?: ResolvedPath
+  /** Where the numbers are in each `item`, one for each series. In the labels, where the text is. */
+  readonly of: readonly ResolvedPath[]
+  readonly series: number
+  readonly stacked: boolean
+  readonly ticks?: number
   readonly min?: ModelValue<Literal>
   readonly max?: ModelValue<Literal>
 }

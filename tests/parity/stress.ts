@@ -8,6 +8,8 @@ export interface XBox { id: string }
 export interface XPart { id: string; label: string; on: boolean }
 export interface XGroup { name: string; items: XPart[] }
 export interface XSize { value: number }
+export interface XExtra { back: number }
+export interface XSale { month: string; web: number; store: number; extra: XExtra }
 export interface XPoint { id: string; size: XSize }
 `
 
@@ -265,6 +267,27 @@ export const STRESS: Readonly<Record<string, ComponentSource>> = {
       default: { props: { share: 58, top: 90, plain: [3, 9, 4, 12], shape: [{ id: 'a', size: { value: 40 } }, { id: 'b', size: { value: -12 } }, { id: 'c', size: { value: 75.5 } }] } },
       bare: { props: { share: 100, shape: [{ id: 'a', size: { value: 7 } }] } },
       none: { props: { share: 0, plain: [], shape: [] } },
+    }),
+  },
+  // Several series, with axes. The names of the series are classes, also in a legend.
+  'x-series': {
+    html: `<template component="x-series" props="points: XSale[]; top?: number">
+      <div class="all">
+        <chart class="c" kind="bars" values="{points}" of="web store" labels="month" ticks="4" aria-label="Sales"></chart>
+        <chart class="c" kind="bars" values="{points}" of="web store" stacked labels="month" ticks="3"></chart>
+        <chart class="c" kind="area" values="{points}" of="web store extra.back" stacked ticks="4"></chart>
+        <chart class="c" kind="line" values="{points}" of="web store" min="0" max="{top}" labels="month"></chart>
+        <chart kind="bars" values="{points}" of="web extra.back"></chart>
+        <p class="web">Web</p>
+      </div>
+    </template>`,
+    css: `.all { width: 300px } .all > svg { display: block; box-sizing: border-box; width: 100%; height: 130px; padding: 8px 8px 24px 40px; font: 10px monospace } .web { color: navy } .store { color: orange } .grid { stroke: teal } .label { fill: #555 }`,
+    fixtures: JSON.stringify({
+      default: { props: { top: 120, points: [
+        { month: 'Jan', web: 30, store: 22, extra: { back: 5 } }, { month: 'Feb', web: 55.5, store: -18, extra: { back: 9 } }, { month: 'Mar', web: 95, store: 50, extra: { back: 0.3 } },
+      ] } },
+      one: { props: { points: [{ month: 'J', web: 0.2, store: 0.1, extra: { back: 0 } }] } },
+      none: { props: { points: [] } },
     }),
   },
   // Its styles match the root of what it contains, and must not reach it.

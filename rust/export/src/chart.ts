@@ -38,28 +38,107 @@ function drawRing(values: readonly number[], max: number | undefined): ChartShap
   })
 }
 
-/** Without `min` and `max`, they come from the values. Bars and areas always start at 0, and what is out is cut. */
-export function drawChart(part: ChartPart, values: readonly number[] = [], min?: number, max?: number): ChartShape[] {
-  const known = values.map((value) => (Number.isFinite(value) ? value : 0))
-  if (part === 'ring') return drawRing(known, max)
-  if (known.length === 0) return []
+/** The numbers of each place, with one for each series. */
+type Rows = readonly (number | readonly number[])[]
 
-  const all = part === 'line' ? known : [0, ...known]
-  const low = min ?? Math.min(...all)
-  const high = max ?? Math.max(...all)
+export interface ChartOptions {
+  /** Which of the series to draw. */
+  readonly series?: number
+  /** Each series starts where the one before ends. */
+  readonly stacked?: boolean
+  /** Without `min` and `max`, they come from the values. */
+  readonly min?: number | undefined
+  readonly max?: number | undefined
+  /** At most how many steps the scale has, which then goes from one round number to another. */
+  readonly ticks?: number
+}
+
+/** From where to where each series goes in one place. */
+function spansOf(part: ChartPart, row: number | readonly number[], stacked: boolean): (readonly [from: number, to: number])[] {
+  const numbers = (typeof row === 'number' ? [row] : row ?? [0]).map((value) => (Number.isFinite(value) ? value : 0))
+  if (!stacked) return numbers.map((value) => [0, value])
+  // Bars under 0 go down from it, and not over the others.
+  let [up, down] = [0, 0]
+  return numbers.map((value) => {
+    if (part === 'bars' && value < 0) return [down, down += value]
+    return [up, up += value]
+  })
+}
+
+/** Areas and bars always count 0. */
+function scaleOf(part: ChartPart, spans: readonly (readonly (readonly [number, number])[])[], { min, max, ticks }: ChartOptions): { low: number; high: number; step: number } {
+  let [least, most] = part === 'line' ? [Infinity, -Infinity] : [0, 0]
+  for (const row of spans) {
+    for (const [, to] of row) [least, most] = [Math.min(least, to), Math.max(most, to)]
+  }
+  let [low, high] = [min ?? least, max ?? most]
+  if (ticks === undefined) return { low, high, step: 0 }
+  if (high <= low) high = low + 1
+  const size = (high - low) / ticks
+  const power = 10 ** Math.floor(Math.log10(size))
+  const step = [1, 2, 2.5, 5, 10].map((times) => times * power).find((one) => one >= size * (1 - 1e-9)) ?? size
+  if (min === undefined) low = exact(Math.floor(low / step + 1e-9) * step)
+  if (max === undefined) high = exact(Math.ceil(high / step - 1e-9) * step)
+  return { low, high, step }
+}
+
+/** Without what is left of a sum of decimals. */
+const exact = (value: number): number => Number(value.toPrecision(12))
+
+/** What is out of the scale is cut. */
+export function drawChart(part: ChartPart, rows: Rows = [], options: ChartOptions = {}): ChartShape[] {
+  const { series = 0, stacked = false, max } = options
+  if (part === 'ring') return drawRing(rows.map((row) => spansOf(part, row, false)[0]?.[1] ?? 0), max)
+  if (rows.length === 0) return []
+
+  const spans = rows.map((row) => spansOf(part, row, stacked))
+  const { low, high } = scaleOf(part, spans, options)
   const y = (value: number): number =>
     round(high > low ? HEIGHT * (1 - (Math.min(high, Math.max(low, value)) - low) / (high - low)) : part === 'line' ? HEIGHT / 2 : HEIGHT)
-  const base = y(0)
+  const own = spans.map((row) => row[series] ?? ([0, 0] as const))
 
   if (part === 'bars') {
-    const step = WIDTH / known.length
-    return known.map((value, id) => {
-      const [left, right] = [round(step * (id + GAP / 2)), round(step * (id + 1 - GAP / 2))]
-      return { id, d: `M${left} ${base}V${y(value)}H${right}V${base}Z`, opacity: 1 }
+    const step = WIDTH / rows.length
+    const count = stacked ? 1 : Math.max(1, ...spans.map((row) => row.length))
+    const width = (step * (1 - GAP)) / count
+    // Between two series, a little less than between two places.
+    const inner = count > 1 ? width * 0.06 : 0
+    return own.map(([from, to], id) => {
+      const start = step * (id + GAP / 2) + (stacked ? 0 : width * series)
+      return { id, d: `M${round(start + inner)} ${y(from)}V${y(to)}H${round(start + width - inner)}V${y(from)}Z`, opacity: 1 }
     })
   }
   // One value alone is a flat line.
-  const points = known.length === 1 ? [known[0]!, known[0]!] : known
-  const line = points.map((value, index) => `${round((WIDTH * index) / (points.length - 1))} ${y(value)}`).join('L')
-  return [{ id: 0, d: part === 'area' ? `M0 ${base}L${line}L${WIDTH} ${base}Z` : `M${line}`, opacity: 1 }]
+  const points = own.length === 1 ? [own[0]!, own[0]!] : own
+  const x = (index: number): number => round((WIDTH * index) / (points.length - 1))
+  const line = points.map(([, to], index) => `${x(index)} ${y(to)}`)
+  const back = points.map(([from], index) => `${x(index)} ${y(from)}`).reverse()
+  return [{ id: 0, d: part === 'area' ? `M${[...line, ...back].join('L')}Z` : `M${line.join('L')}`, opacity: 1 }]
+}
+
+/** A number or a text next to a chart, and where it is in its box. */
+export interface ChartMark {
+  readonly id: number
+  readonly at: string
+  readonly text: string
+}
+
+/** The numbers of the scale, from the least. */
+export function drawTicks(part: ChartPart, rows: Rows = [], options: ChartOptions = {}): ChartMark[] {
+  if (rows.length === 0) return []
+  const { low, high, step } = scaleOf(part, rows.map((row) => spansOf(part, row, options.stacked === true)), options)
+  if (!(step > 0) || !(high > low)) return []
+  const first = Math.ceil(low / step - 1e-9)
+  const count = Math.floor(high / step + 1e-9) - first + 1
+  return Array.from({ length: Math.max(0, count) }, (_, id) => {
+    const value = exact((first + id) * step)
+    // Not "-0".
+    return { id, at: `${round(100 * (1 - (value - low) / (high - low)))}%`, text: String(value || 0) }
+  })
+}
+
+/** The text of each place: under each group of bars, or each point of a line. */
+export function drawLabels(part: ChartPart, texts: readonly (string | number)[] = []): ChartMark[] {
+  const at = (index: number): number => (part === 'bars' ? (index + 0.5) / texts.length : texts.length > 1 ? index / (texts.length - 1) : 0.5)
+  return texts.map((text, id) => ({ id, at: `${round(100 * at(id))}%`, text: String(text) }))
 }

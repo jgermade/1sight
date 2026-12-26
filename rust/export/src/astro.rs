@@ -81,7 +81,7 @@ fn print_component(model: &ComponentModel, is_web: bool, live: Option<&Live>, se
     script.extend(names.import_types(model.props.iter().map(|prop| &prop.kind)));
     script.extend(instances.iter().map(|name| format!("import {} from '../{name}/{name}.astro'", pascal_case(name))));
     if code::has_chart(model) {
-        script.push(code::IMPORT_CHART.into());
+        script.push(code::import_chart(model));
     }
     script.push(format!("import './{}.css'", model.name));
     let goes = settings.on.values().any(|action| matches!(action, Action::Go(_)));
