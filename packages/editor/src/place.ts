@@ -15,6 +15,8 @@ export interface Dragged {
   readonly isComponent?: boolean
   /** Something to show, which is drawn when it is known where it goes. */
   readonly data?: Source
+  /** The component that shows it, if it is not drawn with elements. */
+  readonly as?: string
   /** How many nodes it has, if they are several. */
   readonly count?: number
   /** What changes before it goes in. */

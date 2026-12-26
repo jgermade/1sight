@@ -445,6 +445,9 @@ ul { list-style: none; }
 .add-panel .found button:is(:hover, :focus-visible) { background: var(--surface); }
 .add-panel .found :is(span, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .add-panel .found small { grid-column: 2; color: var(--muted); }
+/* A component that shows the data above. */
+.add-panel .found button.as { grid-template-columns: 64px minmax(0, 1fr); padding-left: 30px; }
+.add-panel .as .thumb { grid-row: span 2; height: 40px; }
 .add-panel .small { display: grid; grid-template-columns: 1fr 1fr; }
 
 .search { box-sizing: border-box; width: calc(100% - 24px); margin: 0 12px 6px; padding: 5px 8px; border: 1px solid transparent; border-radius: 7px; background: var(--surface); }

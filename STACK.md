@@ -297,6 +297,7 @@ one or many, with their `@media` and `@keyframes`.
 The + of the bar next to the selected element, or `A`, adds things one after another: the data of the component, elements, texts of the
 site and components, found by name or by what they say. Data goes in drawn and connected (`adding.ts`): a title is a heading,
 a list is repeated, and a part of the texts has all that it says. A name that does not exist yet is a new text.
+The components of the project that take a data, or each one of a list, are offered with it (`fitting.ts`), and go first where they already do in others.
 
 The panels at the sides fold to a narrow strip, remembered in the browser. The left one keeps the icons to insert, without the list and the nodes.
 

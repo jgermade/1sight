@@ -1,7 +1,8 @@
 import type { ElementNode, Operation } from '@onesight/core'
 import { type Members, type Place, type Source, bring, everyKnown, keyOf, kindOfType, membersOf, newSource, scopeAt, singular, sourcesFor } from './data.js'
 import { countUses, freeName } from './flow.js'
-import type { PaletteItem } from './palette.js'
+import { drawFit, fittingsAt, isItem } from './fitting.js'
+import { eventsOf, type PaletteItem } from './palette.js'
 
 /* Data that goes in already drawn: a title is a heading, a list is repeated, and a part of the texts has all that it says. */
 
@@ -67,16 +68,18 @@ function drawMembers(path: string, type: string, value: unknown, drawing: Drawin
   })
 }
 
-function drawItems(path: string, type: string, value: unknown, drawing: Drawing): string {
+function drawItems(path: string, type: string, value: unknown, drawing: Drawing, drawOne?: (variable: string) => string): string {
   const item = type.slice(0, -2)
   const variable = freeName(singular(path.split('.').at(-1)!), drawing.names)
   const isObject = drawing.types.has(item)
   const key = isObject ? keyOf(item, value, drawing.types) : undefined
   if (isObject && key === undefined) throw new CannotDraw(`Nothing tells the items of "${path}" apart: they need an id, or a text that is not repeated.`)
+  const head = ` each="${variable} of ${path}" key="${variable}${key === undefined ? '' : `.${key}`}"`
+  if (drawOne) return around('template', head, [drawOne(variable)])
   const first = Array.isArray(value) ? value[0] as unknown : undefined
   const inside = { ...drawing, names: [...drawing.names, variable], depth: drawing.depth + 1 }
   const content = isObject ? drawMembers(variable, item, first, inside) : kindOfType(item) === 'list' ? [draw(variable, item, first, inside)] : undefined
-  return around('template', ` each="${variable} of ${path}" key="${variable}${key === undefined ? '' : `.${key}`}"`, [content ? around('li', '', content) : `<li>{${variable}}</li>`])
+  return around('template', head, [content ? around('li', '', content) : `<li>{${variable}}</li>`])
 }
 
 function draw(path: string, type: string, value: unknown, drawing: Drawing): string {
@@ -118,8 +121,11 @@ export const drawnAs = ({ key, kind }: Source): string => {
 /** A text that does not exist yet, by the name that someone types. */
 export const newText = (place: Place, typed: string): Source | undefined => newSource(place, typed.trim().replace(/^[A-Z](?![A-Z])/, (letter) => letter.toLowerCase()), 'text', typed.trim())
 
-/** `place` is where it goes, and `parent` what it goes in, which can be a line of text. A string says why it cannot. */
-export function dataItem(place: Place, parent: ElementNode, source: Source, isInText = false): PaletteItem | string {
+/**
+ * `place` is where it goes, and `parent` what it goes in, which can be a line of text. `as` is the component that shows
+ * it, if it is not drawn with elements. A string says why it cannot.
+ */
+export function dataItem(place: Place, parent: ElementNode, source: Source, isInText = false, as?: string): PaletteItem | string {
   const brought = bring(place, source)
   if (typeof brought === 'string') return brought
   const { project, component, source: { components }, path, example } = place
@@ -133,7 +139,15 @@ export function dataItem(place: Place, parent: ElementNode, source: Source, isIn
   try {
     let html: string
     let count = 1
-    if (kind === 'object' && isEmpty(parent)) {
+    const fitting = as === undefined ? undefined : fittingsAt(place)(source).find((one) => one.component === as)
+    if (as !== undefined && !fitting) return `"${label}" does not have all that ${as} needs.`
+    if (fitting) {
+      const drawOne = (at: string): string => drawFit(place, fitting, at, project.components.get(component)?.isView ? eventsOf(project, component, fitting.component) : '')
+      const isInList = ['ul', 'ol'].includes(parent.name)
+      const isLine = isItem(place.source, fitting.component)
+      const items = fitting.isEach ? drawItems(brought.path, brought.type, brought.value, drawing, (variable) => (isLine ? drawOne(variable) : around('li', '', [drawOne(variable)]))) : undefined
+      html = items === undefined ? drawOne(brought.path) : isInList ? items : around('ul', '', [items])
+    } else if (kind === 'object' && isEmpty(parent)) {
       const parts = drawMembers(brought.path, brought.type, brought.value, drawing)
       count = parts.length
       html = parts.join('\n')

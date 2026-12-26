@@ -83,6 +83,16 @@ const isSeen = (node: TemplateNode): boolean => {
 }
 const SEEN = new Set(['img', 'svg', 'chart', 'input', 'select', 'textarea', 'video', 'iframe'])
 
+/** A view hears the events of a component. */
+export function eventsOf(project: CompiledProject, view: string, name: string): string {
+  const heard = [...project.components.get(view)?.events.keys() ?? []]
+  return [...project.components.get(name)?.events ?? []].map(([event, argument]) => {
+    const own = freeName(event, heard)
+    heard.push(own)
+    return ` on-${event}="${own}(${argument ? EVENT_VALUE : ''})"`
+  }).join('')
+}
+
 function itemFor({ source, project, component: current }: Holder, name: string, isLayout: boolean, texts?: Taken): PaletteItem {
   const holder = project.components.get(current)
   const isView = holder?.isView === true || isLayout
@@ -121,14 +131,7 @@ function itemFor({ source, project, component: current }: Holder, name: string, 
     }
     attributes.push(` ${prop.name}="${value}"`)
   }
-  if (isView) {
-    const heard = [...holder?.events.keys() ?? []]
-    for (const [event, argument] of model.events) {
-      const own = freeName(event, heard)
-      heard.push(own)
-      attributes.push(` on-${event}="${own}(${argument ? EVENT_VALUE : ''})"`)
-    }
-  }
+  if (isView) attributes.push(eventsOf(project, current, name))
   // With something of its own to see, as a header or a layout, a text would only be in the way.
   const root = model.slots.includes(DEFAULT_SLOT) ? rootOf(source.components[name]!.html) : undefined
   const content = root && !root.children.some(isSeen) ? sentence(name) : ''

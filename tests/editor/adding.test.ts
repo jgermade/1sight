@@ -88,6 +88,53 @@ it('drags a list to where it goes', async () => {
   await expect.poll(html).toContain('<p>{intro}</p>')
 }, 30_000)
 
+/** `props` are texts, with their values. */
+const component = async (name: string, props: Record<string, string>, markup: string): Promise<void> => {
+  await mkdir(join(directory, name))
+  const signature = Object.keys(props).map((prop) => `${prop}: string`).join('; ')
+  await writeFile(join(directory, name, `${name}.html`), `<template component="${name}" props="${signature}">${markup}</template>\n`)
+  await writeFile(join(directory, name, `${name}.css`), '')
+  await writeFile(join(directory, name, `${name}.fixtures.json`), JSON.stringify({ default: { props: Object.fromEntries(Object.entries(props).map(([prop, value]) => [prop.replace('?', ''), value])) } }))
+}
+
+it('offers the components that take the data', async () => {
+  await component('team-head', { title: 'One', intro: 'Two', titleId: 'three' }, '<header><h2 id="{titleId}">{title}</h2><p>{intro}</p></header>')
+  await component('person-card', { name: 'Someone', 'photo?': 'data:image/svg+xml,' }, '<article><h3>{name}</h3><template if="photo"><img src="{photo}" alt=""></template></article>')
+  await component('person-line', { name: 'Someone', 'photo?': 'data:image/svg+xml,' }, '<li>{name}<template if="photo"><img src="{photo}" alt=""></template></li>')
+  await component('phone-line', { title: 'One', phone: 'Two' }, '<p>{title} {phone}</p>')
+  await component('more-link', { label: 'One', href: '#one' }, '<a href="{href}">{label}</a>')
+  await start()
+  await page.keyboard.press('a')
+  const find = async (text: string): Promise<void> => panel().getByLabel('Find what to add').fill(text)
+  await find('team')
+  const head = panel().getByRole('button', { name: 'team as team-head' })
+  // What would not be seen is said before.
+  await expect.poll(() => head.innerText()).toContain('Without people, more')
+  await head.locator('.thumb.shown').waitFor()
+  // It lacks something that it needs.
+  expect(await panel().getByRole('button', { name: 'as phone-line' }).count()).toBe(0)
+  await head.click()
+  await expect.poll(html).toContain('<team-head title="{team.title}" intro="{team.intro}" titleId="team-card-team"></team-head>')
+
+  await find('people')
+  await panel().getByRole('button', { name: 'people as person-card' }).first().click()
+  await expect.poll(async () => (await html()).replace(/>\s+</g, '><')).toMatch(/<ul><template each="person of [\w.]+" key="person.name"><li><person-card name="\{person.name\}" photo="\{person.photo\}"><\/person-card><\/li><\/template><\/ul>/)
+  await expect.poll(() => preview('h3').allInnerTexts()).toEqual(['Ada', 'Alan'])
+
+  await find('more')
+  await panel().getByRole('button', { name: 'more as more-link' }).first().click()
+  await expect.poll(html).toContain('<more-link label="{')
+  // One that is already an item goes alone.
+  await find('people')
+  await panel().getByRole('button', { name: 'people as person-line' }).first().click()
+  await expect.poll(async () => (await html()).replace(/>\s+</g, '><')).toContain('key="person.name"><person-line name="{person.name}"')
+  // It already shows something like it, so it goes first.
+  await find('more')
+  await expect.poll(() => panel().locator('.found button').filter({ hasNotText: 'team-head' }).allInnerTexts()).toContain('team.more as more-link')
+  const names = (await panel().locator('.found button').allInnerTexts()).map((text) => text.split('\n')[0])
+  expect(names[names.indexOf('team.more as more-link') + 1]).toMatch(/more$/)
+}, 30_000)
+
 it('takes whole rules of another place', async () => {
   await open('app-button')
   await row('0').click()

@@ -1,11 +1,16 @@
 <!-- What can go next to the selected element, found by its name or by what it says. It stays open to add one thing after another. -->
-<script :setup="{ data, components, create, target, other, problem }: Props" lang="ts">
+<script :setup="{ data, fittings, thumbs, components, create, target, other, problem }: Props" lang="ts">
   import type { Source } from './data'
+  import type { Fitting } from './fitting'
+  import type { Thumbs } from './thumbs'
   import type { PaletteItem } from './palette'
   import type { Dragged } from './place'
 
   interface Props {
     data: { readonly here: readonly Source[]; readonly shown: readonly Source[]; readonly texts: readonly Source[] }
+    /** The components of the project that can show some data. */
+    fittings: (source: Source) => readonly Fitting[]
+    thumbs: Thumbs | undefined
     components: readonly PaletteItem[]
     /** A text that does not exist yet, by the name that someone types. */
     create: (typed: string) => Source | undefined
@@ -18,6 +23,7 @@
   type Item = Dragged & { readonly key: string; readonly detail: string }
 
   const AppIcon = await import('./AppIcon.html')
+  const ComponentThumb = await import('./ComponentThumb.html')
   const { iconOfTag } = await import('./icons')
   const { ELEMENTS } = await import('./palette')
   const { endDrag, startDrag } = await import('./place')
@@ -26,6 +32,14 @@
   const MOST = 30
   let search = ''
   const itemOf = (source: Source): Item => ({ key: source.key, label: source.label, detail: source.sample, tag: drawnAs(source), data: source })
+  /** A data, and the components that show it: first the ones that already show data like it. */
+  const itemsOf = (item: Item): Item[] => {
+    if (!item.data) return [item]
+    const found = fittings(item.data)
+    const asOne = ({ component, isEach, without }: Fitting): Item =>
+      ({ ...item, key: `${item.key} as ${component}`, label: `${isEach ? 'Each of ' : ''}${item.label} as ${component}`, detail: without.length > 0 ? `Without ${without.join(', ')}` : '', tag: isEach ? 'ul' : component, as: component })
+    return [...found.filter(({ isUsed }) => isUsed).map(asOne), item, ...found.filter(({ isUsed }) => !isUsed).map(asOne)]
+  }
   const elements = $raw(ELEMENTS.map((item): Item => ({ ...item, key: item.label, detail: '' })))
   const groupsFor = (words: readonly string[]): { title: string; items: Item[]; isSmall?: boolean }[] => [
     { title: 'Data of this component', items: data.here.map(itemOf) },
@@ -37,6 +51,7 @@
     .filter(({ items }) => items.length > 0)
   $: groups = $raw(groupsFor(search.toLowerCase().split(/\s+/).filter(Boolean)))
   $: added = $raw(create(search))
+  const firstOf = (item: Item | undefined): Item | undefined => item && itemsOf(item)[0]
   const field = (): HTMLInputElement | null => $self<HTMLInputElement>('input')
   const add = (item: Dragged): void => {
     search = ''
@@ -49,7 +64,7 @@
     if (event.key === 'Escape') $emit('close')
     else if (event.key === 'Enter' && event.target === field()) {
       event.preventDefault()
-      const first = search.trim() === '' ? undefined : groups[0]?.items[0] ?? (added && itemOf(added))
+      const first = search.trim() === '' ? undefined : firstOf(groups[0]?.items[0]) ?? (added && itemOf(added))
       if (first) add(first)
     }
     event.stopPropagation()
@@ -84,9 +99,9 @@
       <h4>{{ group.title }}</h4>
       <div :class="{ small: group.isSmall }">
         <button
-          :each="item in group.items.slice(0, MOST)" :key="item.key" type="button" draggable="true" :title="item.key"
+          :each="item in group.items.slice(0, MOST).flatMap(itemsOf)" :key="item.key" type="button" draggable="true" :title="item.key" :class="{ as: item.as }"
           @click="add(item)" @dragstart="startDrag($event, item)" @dragend="endDrag()"
-        ><AppIcon :name="iconOfTag(item.tag)" /><span>{{ item.label }}</span><small :if="item.detail">{{ item.detail }}</small></button>
+        ><ComponentThumb :if="item.as" :name="item.as" :thumbs="thumbs" /><AppIcon :else :name="iconOfTag(item.tag)" /><span>{{ item.label }}</span><small :if="item.detail">{{ item.detail }}</small></button>
       </div>
       <p :if="group.items.length > MOST" class="hint">{{ group.items.length - MOST }} more. Write some of its text.</p>
     </div>
