@@ -168,6 +168,22 @@ describe('screenshot', () => {
     return [png.readUInt32BE(16), png.readUInt32BE(20)]
   }
 
+  it('shows where the transitions end', async () => {
+    const shot = async (transition: string): Promise<string> => {
+      const { text } = await call('read_component', { component: 'still-card' })
+      await call('apply_ops', { component: 'still-card', revision: revision(text), ops: [{ op: 'setStyle', selector: '.menu', media: '(min-width: 960px)', declarations: { transition } }] })
+      return (await shoot({ component: 'still-card', width: 1280 })).images[0]!.data
+    }
+    // It is taller than the window, which is another one while the image is taken.
+    await call('apply_ops', { component: 'still-card', ops: [
+      { op: 'create', html: '<div class="tall"><p class="menu">Menu</p></div>' },
+      { op: 'setStyle', selector: '.tall', declarations: { height: '3000px' } },
+      { op: 'setStyle', selector: '.menu', declarations: { background: 'black' } },
+      { op: 'setStyle', selector: '.menu', media: '(min-width: 960px)', declarations: { opacity: '0' } },
+    ] })
+    expect(await shot('opacity 3s') === await shot('none')).toBe(true)
+  })
+
   it('reads, shows and changes the texts of the site', async () => {
     expect((await call('read_content', { file: 'a.yml', language: 'es' })).text).toContain('no "content" in onesight.json')
     await writeFile(join(directory, 'onesight.json'), JSON.stringify({ content: { path: 'texts/{language}', languages: ['es', 'en'] } }))

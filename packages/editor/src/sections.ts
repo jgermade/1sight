@@ -274,7 +274,11 @@ export function takeNew(holder: Holder, name: string): Taken {
   const reserved: string[] = []
   for (const section of sectionsOf(holder, name)) {
     const { file, key } = section
-    const places = isGroup(section) ? [...partsOf(holder), ...filesOf(holder).map((file) => ({ file, key })), { file, key }] : [{ file, key }]
+    const isList = section.parts.length === 1 && section.parts[0]!.type.kind === 'array'
+    const places = isGroup(section) ? [...partsOf(holder), ...filesOf(holder).map((file) => ({ file, key })), { file, key }]
+      // A list of questions, in a section that has its own ones.
+      : isList && key.length > 0 ? [...partsOf(holder).map((part) => ({ file: part.file, key: [...part.key, key.at(-1)!] })), { file, key }]
+        : [{ file, key }]
     let taken: Taken | undefined
     for (const at of places) taken ??= take({ ...holder, types }, name, section, at.file, at.key, undefined, undefined, reserved)
     if (!taken) continue
@@ -305,7 +309,21 @@ export function sourcesOfType(place: Place, type: Type): { here: Source[]; texts
   return { here, texts }
 }
 
-export function connectProp(place: Place, prop: string, type: Type, source: Source): Operation[] | string {
+/**
+ * What can be missing in its type cannot go where something is needed, as the `crumb` of a hero that other pages do not
+ * have. If this page has it, its text is taken as a property of its own.
+ */
+function alwaysThere(place: Place, prop: string, source: Source): Source {
+  const { project, component, node } = place
+  const wanted = project.components.get(node.name)?.props.find(({ name }) => name === prop)
+  if (!source.optional || source.isNew || source.file !== undefined || !wanted || wanted.optional || wanted.default !== undefined) return source
+  const at = referenceOf(readFixtures(place.source, component).default?.props ?? {}, source.key.split('.'))
+  if (!at || at.key.length === 0 || !inLanguages(place.source, at.file, at.key)) return source
+  return { ...source, key: keyText(at.file, at.key), file: at.file, optional: false }
+}
+
+export function connectProp(place: Place, prop: string, type: Type, chosen: Source): Operation[] | string {
+  const source = alwaysThere(place, prop, chosen)
   if (source.isNew || source.file === undefined) return connectAttribute(place, prop, source)
   const key = keyOfText(source)
   const section: Section = { file: source.file, key, parts: [{ prop, key: [], type, isRequired: true }] }

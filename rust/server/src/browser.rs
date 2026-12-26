@@ -80,8 +80,10 @@ pub fn take_screenshots(project: &ProjectSource, site: &Site, shots: &[Shot], wi
     })
 }
 
-/// Takes the animations to their end, or to their start if they have none.
-const STILL: &str = "for (const animation of document.getAnimations()) {
+/// Takes the animations to their end, or to their start if they have none. Transitions go away: while the image is taken the
+/// page has another width for a moment, and what is only for a wide one would come back little by little.
+const STILL: &str = "document.head.appendChild(document.createElement('style')).textContent = '*, ::before, ::after { transition: none !important }'
+for (const animation of document.getAnimations()) {
   const { endTime } = animation.effect?.getComputedTiming() ?? {}
   if (Number.isFinite(endTime)) animation.finish()
   else animation.cancel()

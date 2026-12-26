@@ -98,6 +98,18 @@ export function* everyKnown(scope: readonly Known[], types: Map<string, Members>
   }
 }
 
+/** Whether a text at a place of the props, such as `nav`, `1` and `current`, can be left out. */
+export function canBeLeftOut(project: CompiledProject, component: string, [first, ...rest]: readonly string[]): boolean {
+  const types = membersOf(project.types)
+  const prop = project.components.get(component)?.props.find(({ name }) => name === first)
+  let known: Known | undefined = prop && { path: prop.name, type: printType(prop.type), optional: prop.optional, value: undefined }
+  for (const name of rest) {
+    if (!known) return false
+    known = known.type.endsWith('[]') && /^\d+$/.test(name) ? { ...known, type: known.type.slice(0, -2) } : step({ ...known, optional: false }, types, name)
+  }
+  return known?.type === 'string' && known.optional
+}
+
 export const kindOfType = (type: string): Source['kind'] =>
   (type.endsWith('[]') ? 'list' : type === 'RichText' ? 'rich' : type === 'RichBlocks' ? 'blocks' : type === 'boolean' ? 'boolean' : type === 'string' || type === 'number' || type.includes("'") ? 'text' : 'object')
 
@@ -200,7 +212,7 @@ export function typeOfValues(values: readonly unknown[], name: string, types: Ma
     ops.push(...inside.ops)
     members[present.length < objects.length ? `${member}?` : member] = inside.type
   }
-  const same = [...types].find(([, known]) => JSON.stringify(known) === JSON.stringify(members))
+  const same = [...types].find(([, known]) => JSON.stringify(known) === JSON.stringify(members)) ?? [...types].find(([, known]) => isSameButOptional(members, known))
   if (same) return { type: same[0], ops }
   // `HTMLElement` and the like are not there, but `String` would be another thing.
   const type = freeName(capitalize(camel(name)), [...types.keys(), 'String', 'Number', 'Boolean', 'RichText', 'RichBlocks'])
@@ -289,6 +301,13 @@ function writtenIn(place: Place, holder: string, member: string, attribute?: str
   const written = writtenNow(place, holder, now)
   const otherwise = attribute === undefined ? sentence(member) : attribute === 'href' ? '#' : undefined
   return (thing) => written(thing) ?? otherwise
+}
+
+/** The questions of a page are the ones of a list that also says, for some, that they are open. */
+function isSameButOptional(members: Members, known: Members): boolean {
+  const names = Object.keys(members)
+  // Two things that only have a title are not the same.
+  return names.length > 1 && names.every((name) => known[name] === members[name]) && Object.keys(known).every((name) => name.endsWith('?') || Object.hasOwn(members, name))
 }
 
 /** The path of a source, and what has to change before it can be used. A string says why it cannot be. */

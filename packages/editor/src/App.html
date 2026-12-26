@@ -41,7 +41,7 @@
   const { layoutOf, newView } = await import('./layout')
   const { changesFor, choiceOf, filesFor, markupOf, sizeOf } = await import('./images')
   const { connect: connectEvent, freeName, goTo, missingIn } = await import('./flow')
-  const { withNewProps } = await import('./data')
+  const { canBeLeftOut, withNewProps } = await import('./data')
   const { startOf } = await import('./names')
   const { componentItem, componentItems, layoutItems, pastedItem } = await import('./palette')
   const ChartPanel = await import('./ChartPanel.html')
@@ -376,15 +376,15 @@
   const valuesAt = (path: NodePath, items: Items): ShownValue[] => {
     const node = nodeOf(html.value, path)
     if (!view.value || !node) return []
-    const { fixtures, current, source: { content } } = view.value
-    return valuesOf(node, items, fixtures[current]!, content, language.value)
+    const { fixtures, current, project, component: name, source: { content } } = view.value
+    return valuesOf(node, items, fixtures[current]!, content, language.value, (place) => canBeLeftOut(project, name, place))
   }
   const selectedValues = derived(() => {
     const row = selectedRow.value
     const items = row && (selectedItems ?? rendered?.items(row.path))
     return items ? valuesAt(row.path, items) : []
   })
-  const setValue = async ({ label, value: before, source: place }: ShownValue, typed: string): Promise<void> => {
+  const setValue = async ({ label, value: before, source: place, isOptional }: ShownValue, typed: string): Promise<void> => {
     const name = component.value
     if (!name || !view.value) return
     const value = typeof before === 'number' && typed.trim() !== '' ? Number(typed) : typed
@@ -395,7 +395,7 @@
     } else {
       const { current } = view.value
       await apply(name, (project) =>
-        [{ op: 'setFixture', name: current, fixture: withFixtureValue(readFixtures(project, name)[current]!, place.path, value) }])
+        [{ op: 'setFixture', name: current, fixture: withFixtureValue(readFixtures(project, name)[current]!, place.path, isOptional && value === '' ? undefined : value) }])
     }
   }
 

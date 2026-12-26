@@ -252,6 +252,7 @@ A `RichBlocks` also has tools for paragraphs, headings, lists and quotes. There,
 paragraph or item, Tab puts an item inside the one before, what is pasted is cleaned, and Escape
 or Ctrl+Enter ends and saves.
 A text of the example, such as the one of each thing of a list, is changed there too, and only in that example.
+"Values" in the inspector also has the texts that can be left out, such as the `current` of one link, and an empty one takes it away.
 
 With nothing selected (the "Design" button), the inspector has the values of the design system:
 colors, spaces, corners, text sizes, fonts, shadows and widths, sorted by what they are and what

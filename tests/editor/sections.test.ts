@@ -79,6 +79,11 @@ it('takes the texts of the component where it is inserted', async () => {
   await expect.poll(() => preview('h1').allInnerTexts()).toEqual(['Jobs es'])
   expect(await file('jobs-page/jobs-page.html')).toContain('<page-top title="{jobs.hero.title}" lead="{jobs.hero.lead}"></page-top>')
   expect(await examples('jobs-page')).toEqual({ jobs: { $content: 'pages/jobs.yml' } })
+
+  // A list goes with the ones of what has it, and not with the ones of its own example.
+  await insert('question-list')
+  await expect.poll(() => preview('li').allInnerTexts()).toEqual(['Who?', 'When?'])
+  expect(await file('jobs-page/jobs-page.html')).toContain('<question-list questions="{jobs.questions}"></question-list>')
 }, 30_000)
 
 it('chooses another list for a component', async () => {
@@ -106,3 +111,15 @@ it('makes a component from a part of the texts, with several in a line', async (
   await pick('Connect And more', 'address.country')
   await expect.poll(() => preview('p').innerText()).toBe('Vigo, Spain')
 }, 30_000)
+
+it('takes what other pages do not have as a text of its own', async () => {
+  await writeFile(join(directory, 'types.ts'), `${await file('types.ts')}\nexport interface Hero {\n  title: string\n  lead: RichText\n  crumb?: string\n  extra?: string\n}\n`)
+  await write('one-line', ' props="text: string">\n  <p class="line">{text}</p>', { text: 'x' })
+  await write('crew-page', ' props="hero: Hero">\n  <main><h1>{hero.title}</h1><one-line text="Here"></one-line></main>', { hero: { $content: 'pages/crew.yml#hero' } }, 'view')
+  await open('crew-page')
+  await row('0.1').click()
+  await pick('Connect text', 'hero.crumb')
+  await expect.poll(() => preview('.line').innerText()).toBe('Crew es')
+  expect(await file('crew-page/crew-page.html')).toContain('<one-line text="{crumb}"></one-line>')
+  expect(await examples('crew-page')).toEqual({ hero: { $content: 'pages/crew.yml#hero' }, crumb: { $content: 'pages/crew.yml#hero.crumb' } })
+})

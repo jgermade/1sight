@@ -81,6 +81,19 @@ it('creates the data that does not exist yet', async () => {
   await page.keyboard.press('Enter')
   await expect.poll(() => preview('a').allTextContents()).toEqual(['Link', 'Prices', 'Link'])
   expect(await html()).toContain('>{link.label}</a>')
+
+  // What only some of them have is given to one, and taken away.
+  const links = async (): Promise<unknown[]> => JSON.parse(await file('team-card/team-card.fixtures.json')).default.props.links
+  await inspector().getByRole('form', { name: 'Add attribute' }).getByLabel('Name').fill('aria-current')
+  await inspector().getByRole('form', { name: 'Add attribute' }).getByLabel('Value').fill('{link.current}')
+  await page.keyboard.press('Enter')
+  await field('links 2 current').fill('page')
+  await field('links 2 current').press('Enter')
+  await expect.poll(links).toMatchObject([{ id: '1' }, { id: '2', current: 'page' }, { id: '3' }])
+  expect(await preview('[aria-current]').count()).toBe(1)
+  await field('links 2 current').fill('')
+  await field('links 2 current').press('Enter')
+  await expect.poll(async () => 'current' in ((await links())[1] as object)).toBe(false)
   await row('0.0.0').click()
   await connect('Show only if…', 'isOpen')
   await expect.poll(html).toContain('<template if="isOpen">')
