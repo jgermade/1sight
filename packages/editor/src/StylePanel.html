@@ -25,7 +25,7 @@
   const ValueField = await import('./ValueField.html')
   const { styleRules } = await import('@onesight/core')
   const { offeredFor } = await import('./design')
-  const { keyOf, ownSelector, ruleGiving } = await import('./rules')
+  const { keyOf, ownSelector, pastedRules, ruleGiving } = await import('./rules')
   const every = $raw((await import('./styles')).STYLE_GROUPS)
   const { classesOf } = await import('./tree')
 
@@ -77,20 +77,17 @@
       return false
     }
   }
-  /** An animation is written whole: `@keyframes rise { from { opacity: 0 } }`. */
-  const animate = (text: string): boolean => {
-    const parts = /^\s*@keyframes\s+([\w-]+)\s*\{([^]*)\}\s*$/.exec(text)
-    if (!parts) return false
-    const frames = [...parts[2]!.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((frame) =>
-      [frame[1]!.trim(), Object.fromEntries(styleRules(`x { ${frame[2]} }`)[0]?.declarations ?? [])] as const)
-    if (frames.length === 0) return false
+  /** Whole rules, one or many, and animations: `@keyframes rise { from { opacity: 0 } }`. */
+  const paste = (text: string): void => {
+    const operations = pastedRules(text)
+    if (typeof operations === 'string') return tellWrong('a rule', operations.length > 60 ? `${operations.slice(0, 59)}…` : operations)
     problem = undefined
     isWriting = false
-    $emit('change', [{ op: 'setKeyframes', name: parts[1]!, frames: Object.fromEntries(frames) }])
-    return true
+    $emit('change', operations)
   }
   const write = (event: Event): void => {
-    if (animate((event.currentTarget as HTMLInputElement).value)) return
+    const text = (event.currentTarget as HTMLInputElement).value
+    if (text.includes('{')) return paste(text)
     const parts = /^\s*(?:@media\s+((?:[^().]*\([^()]*\))+)\s*)?(.+?)\s*$/.exec((event.currentTarget as HTMLInputElement).value)
     const media = parts?.[1]
     const selector = parts?.[2]
@@ -202,7 +199,7 @@
     </select>
   </div>
   <input
-    :if="isWriting" class="own-rule" aria-label="Another rule" placeholder=".card:hover" title=".card:hover, @media (min-width: 900px) .card, or @keyframes rise { from { opacity: 0 } }" autocomplete="off" spellcheck="false"
+    :if="isWriting" class="own-rule" aria-label="Another rule" placeholder=".card:hover" title=".card:hover, @media (min-width: 900px) .card, whole rules as .card { color: red }, or @keyframes rise { from { opacity: 0 } }" autocomplete="off" spellcheck="false"
     @change="write" @keydown="$event.key === 'Escape' && ($event.stopPropagation(), isWriting = false)"
   >
   <button :if="!isWriting" type="button" class="action" @click="isWriting = true">Another rule…</button>

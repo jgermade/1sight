@@ -311,7 +311,7 @@ function isSameButOptional(members: Members, known: Members): boolean {
 }
 
 /** The path of a source, and what has to change before it can be used. A string says why it cannot be. */
-function bring(place: Place, source: Source, attribute?: string): { path: string; type: string; value: unknown; ops: Operation[] } | string {
+export function bring(place: Place, source: Source, attribute?: string): { path: string; type: string; value: unknown; ops: Operation[] } | string {
   const { source: { content, components }, project, component, path, example } = place
   const types = membersOf(project.types)
   const scope = scopeAt(project, components[component]!.html, component, path, example)
@@ -383,7 +383,7 @@ const indented = (node: ElementNode): string => serialize([node])
 
 const KEYS = ['id', 'slug', 'key', 'code', 'url', 'href', 'name', 'title', 'label']
 /** The member that tells the items apart. */
-function keyOf(type: string, value: unknown, types: Map<string, Members>): string | undefined {
+export function keyOf(type: string, value: unknown, types: Map<string, Members>): string | undefined {
   const items = Array.isArray(value) ? value as Record<string, unknown>[] : []
   const names = Object.entries(types.get(type) ?? {}).filter(([name, of]) => !name.endsWith('?') && (of === 'string' || of === 'number')).map(([name]) => name)
   const isUnique = (name: string): boolean => new Set(items.map((item) => item[name])).size === items.length

@@ -1,4 +1,4 @@
-import type { Node, StyleRule } from '@onesight/core'
+import type { Node, Operation, StyleRule } from '@onesight/core'
 import { styleRules, widthLimit } from '@onesight/core'
 import { splitArguments } from './fluid'
 import { classesOf } from './tree'
@@ -128,3 +128,56 @@ export function ruleGiving(
 /** The same rule, for a box of the element. */
 const boxOf = ({ selector, media }: Target, pseudo: Pseudo): Target =>
   ({ selector: (splitArguments(selector) ?? [selector]).map((part) => (/::[\w-]+$/.test(part) ? part : part + pseudo)).join(', '), ...(media !== undefined && { media }) })
+
+/** Each `name { … }` of a text, without what is between them. `undefined` if a brace is missing. */
+function blocksIn(css: string): { name: string; body: string }[] | undefined {
+  const blocks: { name: string; body: string }[] = []
+  let [depth, start, name] = [0, 0, '']
+  for (const { 0: found, index } of css.matchAll(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[{}]/g)) {
+    if (found === '{' && depth++ === 0) {
+      name = css.slice(start, index).replace(/\s+/g, ' ').trim()
+      start = index + 1
+    } else if (found === '}') {
+      if (--depth < 0) return undefined
+      if (depth > 0) continue
+      blocks.push({ name, body: css.slice(start, index) })
+      start = index + 1
+    }
+  }
+  return depth === 0 && css.slice(start).trim() === '' ? blocks : undefined
+}
+
+/**
+ * Whole rules, one or many, as another site has them, with their `@media` and `@keyframes`. What is written twice is
+ * changed twice, as the browser does. A string is what cannot be saved: nothing is lost without saying so.
+ */
+export function pastedRules(text: string): Operation[] | string {
+  const blocks = blocksIn(text.replace(/\/\*[^]*?\*\//g, ''))
+  if (!blocks || blocks.length === 0) return text.trim()
+  const operations: Operation[] = []
+  const declarationsOf = (body: string): Record<string, string> => Object.fromEntries(styleRules(`x { ${body} }`)[0]?.declarations ?? [])
+  const add = ({ name, body }: { name: string; body: string }, media?: string): string | undefined => {
+    const inside = /^@media\s+(.+)$/.exec(name)?.[1]
+    const animation = /^@keyframes\s+([\w-]+)$/.exec(name)?.[1]
+    if (animation !== undefined && media === undefined) {
+      const frames = blocksIn(body)
+      if (!frames || frames.length === 0) return name
+      operations.push({ op: 'setKeyframes', name: animation, frames: Object.fromEntries(frames.map((frame) => [frame.name, declarationsOf(frame.body)])) })
+      return undefined
+    }
+    if (inside !== undefined && media === undefined) {
+      const rules = blocksIn(body)
+      return rules ? rules.map((rule) => add(rule, inside)).find((wrong) => wrong !== undefined) : name
+    }
+    // `@supports`, or rules inside others.
+    if (name === '' || name.startsWith('@') || body.includes('{')) return name || text.trim()
+    const declarations = declarationsOf(body)
+    if (Object.keys(declarations).length > 0) operations.push({ op: 'setStyle', selector: name, ...(media !== undefined && { media }), declarations })
+    return undefined
+  }
+  try {
+    return blocks.map((block) => add(block)).find((wrong) => wrong !== undefined) ?? operations
+  } catch {
+    return text.trim()
+  }
+}

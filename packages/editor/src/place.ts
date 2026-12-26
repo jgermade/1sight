@@ -1,5 +1,6 @@
 import type { CompiledProject, ElementNode, NodePath, Operation } from '@onesight/core'
 import { DEFAULT_SLOT, VOID_ELEMENTS, indexedChildren } from '@onesight/core'
+import type { Source } from './data.js'
 import { cell } from './derive.js'
 import { contains, nodeOf } from './tree.js'
 
@@ -12,6 +13,10 @@ export interface Dragged {
   readonly html?: string
   /** A component of the project, which takes its texts when it goes in. */
   readonly isComponent?: boolean
+  /** Something to show, which is drawn when it is known where it goes. */
+  readonly data?: Source
+  /** How many nodes it has, if they are several. */
+  readonly count?: number
   /** What changes before it goes in. */
   readonly before?: readonly Operation[]
   /** The node stays where it is, and a copy goes to the new place. */

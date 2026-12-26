@@ -430,6 +430,23 @@ ul { list-style: none; }
 .quick-bar .node-tools .enter { width: auto; padding: 0 10px; font-weight: 600; white-space: nowrap; }
 .node-tools button:disabled { opacity: 0.35; }
 
+/* What can go next to the selected element. */
+.add-panel { position: fixed; z-index: 3; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); gap: 6px; width: 264px; height: min(520px, calc(100dvh - 90px)); padding: 8px; border-radius: 12px; background: var(--panel); box-shadow: 0 0 0 1px var(--line), 0 6px 22px rgb(0 0 0 / 0.22); }
+/* It cannot go away while something of it is dragged. */
+.add-panel.dragging { opacity: 0; pointer-events: none; }
+.add-panel > header { display: flex; align-items: center; gap: 4px; }
+.add-panel > header .action { width: auto; padding: 2px 8px; }
+.add-panel .target { flex: 1; overflow: hidden; padding-left: 4px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.add-panel > input { padding: 7px 9px; border: 0; border-radius: 7px; background: var(--surface); }
+.add-panel > .problem { margin: 0; }
+.add-panel > .found { grid-row: 4; overflow: auto; }
+.add-panel h4 { margin: 0; padding: 8px 6px 4px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.add-panel .found button { display: grid; grid-template-columns: 18px minmax(0, 1fr); width: 100%; padding: 5px 6px; border: 0; border-radius: 6px; background: none; column-gap: 6px; align-items: center; cursor: grab; text-align: start; }
+.add-panel .found button:is(:hover, :focus-visible) { background: var(--surface); }
+.add-panel .found :is(span, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.add-panel .found small { grid-column: 2; color: var(--muted); }
+.add-panel .small { display: grid; grid-template-columns: 1fr 1fr; }
+
 .search { box-sizing: border-box; width: calc(100% - 24px); margin: 0 12px 6px; padding: 5px 8px; border: 1px solid transparent; border-radius: 7px; background: var(--surface); }
 .subheading { margin: 10px 14px 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
 

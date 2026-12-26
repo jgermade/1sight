@@ -3,6 +3,7 @@
   import type { Items } from '@onesight/render'
   import type { Choice } from './images'
   import type { PaletteItem } from './palette'
+  import type { Place as DataPlace, Source } from './data'
   import type { Dragged, Place, Target } from './place'
   import type { NameChange, TextChange, ValueChange } from './project'
   import type { Rendered } from './rendered'
@@ -27,6 +28,8 @@
   const ViewPanel = await import('./ViewPanel.html')
   const ImagePicker = await import('./ImagePicker.html')
   const InsertPanel = await import('./InsertPanel.html')
+  const AddPanel = await import('./AddPanel.html')
+  const { dataItem, dataToAdd, newText } = await import('./adding')
   const NameChanger = await import('./NameChanger.html')
   const NameForm = await import('./NameForm.html')
   const NodeTools = await import('./NodeTools.html')
@@ -47,7 +50,7 @@
   const ChartPanel = await import('./ChartPanel.html')
   const { chartItem } = await import('./charts')
   const { fillersOf } = await import('./fillers')
-  const { canHold, countChildren, dragged, endDrag, insertedIn, inText, movedPath, place, targetOf } = await import('./place')
+  const { canHold, countChildren, dragged, endDrag, insertedIn, inText, isTextElement, movedPath, place, targetOf } = await import('./place')
   const { useProject } = await import('./project')
   const { freeClass, keyOf, queryFor } = await import('./rules')
   const { derived } = await import('./derive')
@@ -516,13 +519,72 @@
     const name = component.value
     const at = name && source.value && compiled.value && !chosen.path ? { name, source: source.value, project: compiled.value.project } : undefined
     const item = !at ? chosen : chosen.isComponent ? componentItem(at.source, at.project, at.name, chosen.tag)
-      : chosen.tag === 'chart' && chosen.html?.includes('values=') === false ? chartItem(at.source, at.project, at.name) : chosen
-    const path = item.path ? movedPath(item.path, target) : [...target.parent, target.index]
+      : chosen.tag === 'chart' && chosen.html?.includes('values=') === false ? chartItem(at.source, at.project, at.name)
+        : chosen.data ? drawn(chosen.data, target) : chosen
+    if (typeof item === 'string') return void (problem.value = item)
+    const path = item.path ? movedPath(item.path, target) : [...target.parent, target.index + (item.count ?? 1) - 1]
     if (!name || !path) return
     const done = await apply(name, [...item.before ?? [], item.path
       ? { op: 'move', node: item.path, ...target }
       : { op: 'insert', ...target, html: item.html ?? '' }])
-    if (done && component.value === name) select(idOf(path))
+    if (!done || component.value !== name) return
+    // What is shown only sometimes, or many times, and not what says it.
+    const node = nodeOf(html.value, path)
+    const isAround = chosen.data !== undefined && node?.type === 'element' && node.name === 'template'
+    select(idOf(isAround ? [...path, 0] : path))
+    // One more thing goes after a list, and not in it.
+    if (chosen.data && isAddOpen) turned = $raw({ id: selectedId.value ?? '', kind: 'after' })
+  }
+
+  /* Adding one thing after another, next to the selected element. */
+
+  let isAddOpen = false
+  /** Where the user wants the next thing, when it is not where it would go. */
+  let turned: { id: string; kind: 'inside' | 'after' } | undefined
+  const addKind = derived((): 'inside' | 'after' => {
+    const path = selectedRow.value?.path ?? [0]
+    if (path.length < 2) return 'inside'
+    if (!holds(path)) return 'after'
+    return turned?.id === selectedId.value ? turned!.kind : isTextElement(html.value, path) ? 'after' : 'inside'
+  })
+  /** Next to something that is repeated, or shown only sometimes, is next to all of it. */
+  const addPath = derived((): NodePath => {
+    let path = selectedRow.value?.path ?? [0]
+    if (addKind.value === 'inside') return path
+    for (let above = nodeOf(html.value, path.slice(0, -1)); path.length > 2 && above?.type === 'element' && above.name === 'template'; above = nodeOf(html.value, path.slice(0, -1))) path = path.slice(0, -1)
+    return path
+  })
+  const placeAt = (path: NodePath): DataPlace | undefined => {
+    const [shown, root] = [view.value, rootNode.value]
+    if (!shown || root?.type !== 'element') return undefined
+    const { source, project, component: name, fixtures, current } = shown
+    return { source, project, component: name, path, node: root, example: fixtures[current] && resolveFixture(source, fixtures[current], language.value), language: language.value }
+  }
+  const drawn = (data: Source, { parent, index }: Target): PaletteItem | string => {
+    const [at, node] = [placeAt([...parent, index]), nodeOf(html.value, parent)]
+    return at && node?.type === 'element' ? dataItem(at, node, data, isTextElement(html.value, parent)) : 'It cannot go there.'
+  }
+  const adding = derived(() => {
+    const row = selectedRow.value
+    const [path, kind] = [addPath.value, addKind.value]
+    const place = isAddOpen && row ? placeAt(kind === 'inside' ? [...path, 0] : path) : undefined
+    if (!place || !row) return []
+    const other = row.path.length > 1 && holds(row.path) ? (kind === 'inside' ? 'After it' : 'Inside it') : undefined
+    return [{ data: dataToAdd(place), create: (typed: string) => newText(place, typed), target: `${kind === 'inside' ? 'In' : 'After'} ${row.name}`, other }]
+  })
+  const turnAdding = (): void => {
+    turned = $raw({ id: selectedId.value ?? '', kind: addKind.value === 'inside' ? 'after' : 'inside' })
+  }
+  const addHere = async (item: PaletteItem): Promise<void> => {
+    problem.value = undefined
+    const [kind, path] = [addKind.value, addPath.value]
+    const own = slotFor(item)
+    const parent = kind === 'inside' ? path : path.slice(0, -1)
+    const isInText = isTextElement(html.value, parent)
+    const fit = !own.data ? inText(html.value, parent, own) : isInText && ['h2', 'p'].includes(own.tag) ? { ...own, tag: 'span' } : own
+    const target = targetOf(html.value, { kind, path }, fit)
+    if (!target) return void (problem.value = `${item.label} cannot go there. Select another element.`)
+    await put(fit, target)
   }
 
   const drop = (): void => {
@@ -781,7 +843,10 @@
     const isTyping = (event.target as Element).closest?.('input, textarea, select') !== null
     if (!isTyping && !event.ctrlKey && !event.metaKey) {
       const direction = event.altKey && event.key === 'ArrowUp' ? -1 : event.altKey && event.key === 'ArrowDown' ? 1 : undefined
-      if (event.key === 'Enter' && selectedElement.value && (event.target as Element).closest?.('button, a, [role="treeitem"], summary') == null) {
+      if (event.key.toLowerCase() === 'a' && !event.altKey && selectedRow.value && !isMap.value && !trying) {
+        event.preventDefault()
+        isAddOpen = !isAddOpen
+      } else if (event.key === 'Enter' && selectedElement.value && (event.target as Element).closest?.('button, a, [role="treeitem"], summary') == null) {
         event.preventDefault()
         editSelected?.()
       } else if (direction) {
@@ -981,7 +1046,7 @@
     </header>
 
     <p :if="!connected.value" class="alert" role="alert">Not connected. Check that the onesight process is running.</p>
-    <div :if="problem.value" class="alert dismissible" role="alert">
+    <div :if="problem.value && adding.value.length === 0" class="alert dismissible" role="alert">
       <span>{{ problem.value }}</span>
       <button type="button" @click="problem.value = undefined">Dismiss</button>
     </div>
@@ -1051,6 +1116,7 @@
         :node="it.node" :root="rootNode.value" :element="it.element" :css="it.css" :tokens="tokens.value" :rendered="it.rendered" :rule="chosenRule" :media="media.value" :layout="layout" :zoom="zoom" :hasImages="hasImages.value"
         @alone="styleAlone()" @preview="previewCss = $event.detail ?? undefined" @save="saveStyle($event.detail)" @image="pickBackground($event.detail)"
       >
+        <button type="button" data-item="Add" aria-label="Add" data-tip="Add (A)" aria-keyshortcuts="A" :aria-expanded="isAddOpen" @click="isAddOpen = !isAddOpen"><AppIcon name="plus" /></button>
         <NodeTools
           :if="canRemove.value" :what="selectedItem.value ? 'item' : 'element'" :canMoveBack="canMove(-1)" :canMoveForward="canMove(1)"
           :component="isInstance.value ? it.node.name : undefined" :isImage="isImage.value" @image="pickImage()" @enter="enter(it.node.name)" @duplicate="duplicate()" @move="moveSelected($event.detail)" @remove="removeSelected()"
@@ -1069,6 +1135,11 @@
         <NameForm kind="component" :suggestions="['Hero', 'Header', 'Card', 'Page']" :brand="brand.value?.name" @create="create($event.detail)" />
       </div>
     </div>
+
+    <AddPanel
+      :each="it in adding.value" :key="component.value" :data="it.data" :components="paletteComponents.value" :create="it.create" :target="it.target" :other="it.other" :problem="problem.value"
+      :class="{ dragging: dragged.value }" @add="addHere($event.detail)" @turn="turnAdding()" @close="isAddOpen = false"
+    />
 
     <CheckPanel
       :if="isChecking && component.value" :component="component.value" :revision="revisions.value[component.value]" :width="width ?? 1280" :language="language.value" :chosen="selectedRow.value?.path" :fillers="fillers.value" :labelOf="checkedName"

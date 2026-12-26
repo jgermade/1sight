@@ -291,7 +291,12 @@ In the MCP server, `read_exports` says the same and `set_export` changes it, wit
 "Data" in the inspector says where what an element shows comes from: a text, an attribute, a list to repeat or a condition
 is connected to a property, to a text of the site or to something new, which is created with its type and its example.
 Writing `{name}` creates the property too. What is inserted brings the data that it lacks, and HTML or an SVG can be
-pasted on the canvas. "Another rule…" styles what cannot be selected, such as `.card:hover`, and writes `@keyframes`.
+pasted on the canvas. "Another rule…" styles what cannot be selected, such as `.card:hover`, and takes whole rules,
+one or many, with their `@media` and `@keyframes`.
+
+The + of the bar next to the selected element, or `A`, adds things one after another: the data of the component, elements, texts of the
+site and components, found by name or by what they say. Data goes in drawn and connected (`adding.ts`): a title is a heading,
+a list is repeated, and a part of the texts has all that it says. A name that does not exist yet is a new text.
 
 The panels at the sides fold to a narrow strip, remembered in the browser. The left one keeps the icons to insert, without the list and the nodes.
 

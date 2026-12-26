@@ -1,0 +1,96 @@
+<!-- What can go next to the selected element, found by its name or by what it says. It stays open to add one thing after another. -->
+<script :setup="{ data, components, create, target, other, problem }: Props" lang="ts">
+  import type { Source } from './data'
+  import type { PaletteItem } from './palette'
+  import type { Dragged } from './place'
+
+  interface Props {
+    data: { readonly here: readonly Source[]; readonly shown: readonly Source[]; readonly texts: readonly Source[] }
+    components: readonly PaletteItem[]
+    /** A text that does not exist yet, by the name that someone types. */
+    create: (typed: string) => Source | undefined
+    /** Where it goes: `In article`. */
+    target: string
+    /** The other place where it could go. */
+    other: string | undefined
+    problem: string | undefined
+  }
+  type Item = Dragged & { readonly key: string; readonly detail: string }
+
+  const AppIcon = await import('./AppIcon.html')
+  const { iconOfTag } = await import('./icons')
+  const { ELEMENTS } = await import('./palette')
+  const { endDrag, startDrag } = await import('./place')
+  const { drawnAs } = await import('./adding')
+
+  const MOST = 30
+  let search = ''
+  const itemOf = (source: Source): Item => ({ key: source.key, label: source.label, detail: source.sample, tag: drawnAs(source), data: source })
+  const elements = $raw(ELEMENTS.map((item): Item => ({ ...item, key: item.label, detail: '' })))
+  const groupsFor = (words: readonly string[]): { title: string; items: Item[]; isSmall?: boolean }[] => [
+    { title: 'Data of this component', items: data.here.map(itemOf) },
+    { title: 'Elements', items: elements, isSmall: true },
+    { title: 'Texts of the site', items: data.texts.map(itemOf) },
+    { title: 'Already here', items: data.shown.map(itemOf) },
+    { title: 'Components', items: components.filter((item) => item.problem === undefined).map((item): Item => ({ ...item, key: item.tag, detail: '' })), isSmall: true },
+  ].map((group) => ({ ...group, items: group.items.filter(({ key, label, detail }) => words.every((word) => `${key} ${label} ${detail}`.toLowerCase().includes(word))) }))
+    .filter(({ items }) => items.length > 0)
+  $: groups = $raw(groupsFor(search.toLowerCase().split(/\s+/).filter(Boolean)))
+  $: added = $raw(create(search))
+  const field = (): HTMLInputElement | null => $self<HTMLInputElement>('input')
+  const add = (item: Dragged): void => {
+    search = ''
+    $emit('add', item)
+    field()?.focus()
+  }
+  const onKeydown = (event: KeyboardEvent): void => {
+    // Undo is still for the design.
+    if (event.ctrlKey || event.metaKey) return
+    if (event.key === 'Escape') $emit('close')
+    else if (event.key === 'Enter' && event.target === field()) {
+      event.preventDefault()
+      const first = search.trim() === '' ? undefined : groups[0]?.items[0] ?? (added && itemOf(added))
+      if (first) add(first)
+    }
+    event.stopPropagation()
+  }
+
+  /** Off the selected element if there is room. It stays there while things are added: they would move under the mouse. */
+  let place = ''
+  const look = (): void => {
+    const panel = $self<HTMLElement>('.add-panel')
+    const canvas = document.querySelector('.canvas')?.getBoundingClientRect()
+    const bar = document.querySelector('.quick-bar')?.getBoundingClientRect()
+    if (!panel || !canvas) return
+    const top = Math.max(canvas.top + 12, Math.min(bar?.top ?? canvas.top, canvas.bottom - panel.offsetHeight - 12))
+    place = `left: ${canvas.right - panel.offsetWidth - 20}px; top: ${top}px`
+  }
+  void $mounted().then(() => {
+    look()
+    field()?.focus({ preventScroll: true })
+  })
+</script>
+
+<section class="add-panel" aria-label="Add" :style="place" @keydown="onKeydown">
+  <header>
+    <span class="target">{{ target }}</span>
+    <button :if="other" type="button" class="action" @click="$emit('turn')">{{ other }}</button>
+    <button type="button" class="action" aria-label="Close" title="Close (Escape)" @click="$emit('close')">×</button>
+  </header>
+  <input type="search" placeholder="Find, or name a new text" aria-label="Find what to add" autocomplete="off" :value="search" @input="search = $event.target.value">
+  <p :if="problem" class="problem" role="alert">{{ problem }}</p>
+  <div class="found">
+    <div :each="group in groups" :key="group.title" role="group" :aria-label="group.title">
+      <h4>{{ group.title }}</h4>
+      <div :class="{ small: group.isSmall }">
+        <button
+          :each="item in group.items.slice(0, MOST)" :key="item.key" type="button" draggable="true" :title="item.key"
+          @click="add(item)" @dragstart="startDrag($event, item)" @dragend="endDrag()"
+        ><AppIcon :name="iconOfTag(item.tag)" /><span>{{ item.label }}</span><small :if="item.detail">{{ item.detail }}</small></button>
+      </div>
+      <p :if="group.items.length > MOST" class="hint">{{ group.items.length - MOST }} more. Write some of its text.</p>
+    </div>
+    <button :if="added" type="button" class="new" @click="add(itemOf(added))"><AppIcon name="plus" /><span>New text “{{ added.label }}”</span></button>
+    <p :if="groups.length === 0 && !added" class="hint">Nothing has that.</p>
+  </div>
+</section>
