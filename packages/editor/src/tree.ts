@@ -73,6 +73,8 @@ function align(old: readonly Node[], current: readonly Node[]): Map<number, numb
     (node) => serialize([node]),
     (node) => JSON.stringify(describe(node)),
     (node) => { const { kind, name } = describe(node); return kind === 'text' ? kind : `${kind} ${name}` },
+    // It is another element, as a heading of another level, with all that it had.
+    (node) => (node.type === 'element' ? serialize([node]).replace(/^<[\w-]+|<\/[\w-]+>\s*$/g, '') : JSON.stringify(node)),
   ]
   const pair = (level: number, a: number, aEnd: number, b: number, bEnd: number): void => {
     const look = looks[level]
