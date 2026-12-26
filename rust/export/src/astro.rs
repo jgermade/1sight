@@ -5,7 +5,7 @@ use onesight_core::diagnostics::FormatError;
 use onesight_core::json::quote;
 use onesight_core::model::{
     AttributeText, CompiledProject, ComponentModel, ModelAttribute, ModelElement, ModelInstance, ModelLink, ModelNode, ModelProp, ModelValue,
-    ResolvedCondition, ResolvedPath, pascal_case, print_access, print_resolved, print_rich_text, walk_model,
+    ResolvedCondition, ResolvedPath, pascal_case, print_access, print_list, print_resolved, print_rich_text, walk_model,
 };
 use onesight_core::semantics::DEFAULT_SLOT;
 use onesight_core::types::{Literal, Type};
@@ -80,6 +80,9 @@ fn print_component(model: &ComponentModel, is_web: bool, live: Option<&Live>, se
     let mut script = vec![format!("// Generated from {}.html. Do not edit.", model.name)];
     script.extend(names.import_types(model.props.iter().map(|prop| &prop.kind)));
     script.extend(instances.iter().map(|name| format!("import {} from '../{name}/{name}.astro'", pascal_case(name))));
+    if code::has_chart(model) {
+        script.push(code::import_chart(model));
+    }
     script.push(format!("import './{}.css'", model.name));
     let goes = settings.on.values().any(|action| matches!(action, Action::Go(_)));
     let has_links = is_web && goes || is_web && elements(&model.root).iter().any(|element| element.link.is_some());
@@ -151,9 +154,10 @@ impl Printer<'_> {
                 self.block(&open, children, "</Shown>", indent)
             }
             ModelNode::If { condition, children, .. } => format!("{{{} ? {} : null}}", print_resolved(condition), self.value(children, indent)),
-            ModelNode::Each { variable, list, children, .. } => {
-                let missing = if list.optional.last() == Some(&true) { "?." } else { "." };
-                format!("{{{}{missing}map(({variable}) => {})}}", print_access(list), self.value(children, indent))
+            ModelNode::Each { variable, list, children, chart, .. } => {
+                let (list, is_optional) = print_list(list, chart.as_deref());
+                let missing = if is_optional { "?." } else { "." };
+                format!("{{{}{missing}map(({variable}) => {})}}", list, self.value(children, indent))
             }
             ModelNode::Slot { slot, children, .. } => {
                 let name = if slot == DEFAULT_SLOT { String::new() } else { format!(" name=\"{slot}\"") };

@@ -408,7 +408,7 @@
       if (!open.value) return
       close()
     }
-    if (event.key.toLowerCase() !== 'w') event.stopPropagation()
+    if (!['a', 'w'].includes(event.key.toLowerCase())) event.stopPropagation()
   }
   const onPointerdown = (event: PointerEvent): void => {
     const target = event.target as Element

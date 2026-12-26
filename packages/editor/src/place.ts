@@ -1,5 +1,6 @@
 import type { CompiledProject, ElementNode, NodePath, Operation } from '@onesight/core'
 import { DEFAULT_SLOT, VOID_ELEMENTS, indexedChildren } from '@onesight/core'
+import type { Source } from './data.js'
 import { cell } from './derive.js'
 import { contains, nodeOf } from './tree.js'
 
@@ -10,6 +11,14 @@ export interface Dragged {
   readonly tag: string
   readonly path?: NodePath
   readonly html?: string
+  /** A component of the project, which takes its texts when it goes in. */
+  readonly isComponent?: boolean
+  /** Something to show, which is drawn when it is known where it goes. */
+  readonly data?: Source
+  /** The component that shows it, if it is not drawn with elements. */
+  readonly as?: string
+  /** How many nodes it has, if they are several. */
+  readonly count?: number
   /** What changes before it goes in. */
   readonly before?: readonly Operation[]
   /** The node stays where it is, and a copy goes to the new place. */
@@ -62,7 +71,7 @@ export function chooseEffect(event: DragEvent): void {
   if (event.dataTransfer) event.dataTransfer.dropEffect = isCopy ? 'copy' : 'move'
 }
 
-const CLOSED = new Set(['textarea', 'select', 'iframe'])
+const CLOSED = new Set(['textarea', 'select', 'iframe', 'chart'])
 /** Elements that hold text and not blocks, as HTML defines them. */
 const PHRASING = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'button', 'a', 'label', 'span', 'small', 'strong', 'em'])
 const BLOCKS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'div', 'section', 'article', 'header', 'footer', 'main', 'nav', 'ul', 'ol', 'table', 'form'])

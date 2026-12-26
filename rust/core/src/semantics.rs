@@ -17,7 +17,31 @@ pub enum Meaning {
     Fill(String),
     /// `DEFAULT_SLOT` when the element has no name.
     Slot(String),
+    /// A drawing of some data.
+    Chart(ChartKind),
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChartKind {
+    Line,
+    Area,
+    Bars,
+    Ring,
+}
+
+impl ChartKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Line => "line",
+            Self::Area => "area",
+            Self::Bars => "bars",
+            Self::Ring => "ring",
+        }
+    }
+}
+
+/// The attributes of a `<chart>` that are not of its `<svg>`.
+pub const CHART_ATTRIBUTES: [&str; 8] = ["kind", "values", "of", "stacked", "min", "max", "labels", "ticks"];
 
 pub const DEFAULT_SLOT: &str = "default";
 
@@ -29,6 +53,18 @@ pub fn meaning_of(element: &ElementNode) -> Result<Meaning, FormatError> {
         allow_only(element, &["name"])?;
         let name = element.attribute("name").map(slot_name).transpose()?;
         return Ok(Meaning::Slot(name.unwrap_or_else(|| DEFAULT_SLOT.into())));
+    }
+    if element.name == "chart" {
+        let Some(attribute) = element.attribute("kind") else {
+            return Err(FormatError::new("invalid-chart", "A <chart> needs a \"kind\": line, area, bars or ring.", element.span));
+        };
+        return Ok(Meaning::Chart(match static_value(attribute)? {
+            "line" => ChartKind::Line,
+            "area" => ChartKind::Area,
+            "bars" => ChartKind::Bars,
+            "ring" => ChartKind::Ring,
+            _ => return Err(invalid(attribute, "line, area, bars or ring")),
+        }));
     }
     if element.name != "template" {
         return Ok(if element.name.contains('-') { Meaning::Instance } else { Meaning::Element });

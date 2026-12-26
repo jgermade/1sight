@@ -183,6 +183,10 @@ only its initial state.
 `<template if="condition">…</template>`. There is no `else` in this version: write a
 second `if` with the negated condition.
 
+Inside, what the condition names is there: `if="user.phone"` lets `{user.phone}` be given to a
+prop that is required. Not in a list, in an event or in what fills a slot, which the code of some
+targets runs later: put the condition there.
+
 ## Lists
 
 `<template each="item of path" key="item.id">…</template>`
@@ -190,6 +194,34 @@ second `if` with the negated condition.
 - `key` is required and starts with the loop variable; for primitives it is the variable.
 - A loop variable that shadows a name in scope is an error. There is no index.
 - `each` and `if` are not combined on one `<template>`; nest them.
+
+## Charts
+
+```html
+<chart class="sales" kind="area" values="{sales}" of="amount" aria-label="Sales by month"></chart>
+```
+
+- `kind` is `line`, `area`, `bars` or `ring`.
+- `values` is a list of numbers, or a list of things with `of`, the path to the number of each one
+  (`amount`, `total.value`). One number alone also works: `kind="ring" values="{share}" max="100"`.
+  No number can be missing.
+- `min` and `max` are a number or a path. Without them they come from the values: a line goes from the least to the
+  most, and an area and bars always count 0. What is out of them is cut. In a ring the whole is the sum, or `max` if it
+  is more, and then the part that is left is drawn too. It has no `min`.
+- Several series go in `of`, one after another: `of="web store"`. They share the scale, and bars are side by side. With
+  `stacked`, alone and only for bars and areas, each series starts where the one before ends. A ring has one series.
+- The shapes of each of several series also have its name as a class (`total.value` is `total-value`), and take their color from
+  `color`. So `.store { color: orange }` is for them and for a legend with `class="store"`. Until then they are lighter ones of the same color.
+- `labels="month"` writes a text or number of each thing under it, and `ticks="4"` the numbers of the scale with a line for each one. It is at most
+  how many steps there are: the scale goes from one round number to another, unless `min` or `max` say it. They are for all but a ring.
+  These texts are out of the box of the shapes, so the chart needs a `padding`, and `box-sizing: border-box` with it. Its height is then 200 pixels
+  until the CSS says another.
+- It has no content. A legend is elements next to it.
+- In the page it is an `<svg>`, so in the CSS it is `svg` or its class, and never `chart`. It takes its color from `color` and any width and
+  height, and without them it is as wide as its place. Its shapes can be styled too: `.line`, `.area`, `.bar`, `.ring` and `.rest`, and `.grid`, `.tick` and `.label` of the axes, as in
+  `.sales .line { stroke-width: 3 }` or `.ring:nth-of-type(2) { stroke: orange }`.
+- With an `aria-label` it is an image with that name. Without one it is hidden from who does not see it.
+- The exported code draws it with `chart.ts`, a small file next to the components. There is no library.
 
 ## Slots
 

@@ -10,8 +10,13 @@ The format:
 - A prop of type RichText is a string that may have <em>, <strong>, <br> and <a href="">. {title} with
   one is the only content of its element: <h1>{title}</h1>. A RichBlocks also has <p>, <h2> to <h4>, lists,
   <blockquote> and <code>, all without attributes, and goes in a <div> or alike: <div>{body}</div>.
-- <template if="path"> or <template if="!path">. There is no else.
+- <template if="path"> or <template if="!path">. There is no else. Inside, the path is not optional (except in a list, a handler or a slot).
 - <template each="user of users" key="user.id">. The key is required.
+- <chart kind="area" values="{sales}" of="amount" aria-label="Sales"></chart> draws data: line, area, bars or ring, with "min" and "max" if they
+  do not come from the values. A share is <chart kind="ring" values="{share}" max="100"></chart>. It has no content: a legend is elements next to it.
+  Several series are of="web store", stacked if they add up, each one with its name as a class: .store { color: … } colors it and its legend.
+  labels="month" ticks="4" are its axes, which need box-sizing: border-box and a padding such as 8px 8px 28px 44px in the chart.
+  In the CSS it is svg or its class, colored with "color", and has .line, .area, .bar, .ring, .rest, .grid, .tick and .label inside. Do not compute coordinates in the data.
 - <slot></slot> and <slot name="footer">fallback</slot>, each once and never inside a list.
 - on-click="select(user.id)" emits the event "select". One argument at most: a path, $value (the
   value of a field) or $checked. Inline handlers and styles are not allowed.
@@ -23,7 +28,7 @@ The format:
   has no slots and its root may be a component, such as a layout with a slot. What its events do is in views.json: change it with
   setView. Do not write state in the markup. Its title, its description and its address, which can be one for each language, are there too.
 - In an app with a brand, a component for all of its apps is created with "brand": true in apply_ops.
-- A prop that is no longer used is taken away with removeProp.
+- A prop that is no longer used is taken away with removeProp, and setProp says whether it can be left out.
 - What every view shares, such as a header and a footer, is a component with a slot that is the root of the views. Give its data as props of each view, with the
   same names in all of them: the user's code can give those once, in shared.code.ts.
 - A link to a view has its name and its params, and no href: <a view="user-detail" with-id="{user.id}">. A component of a brand cannot have one.

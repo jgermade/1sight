@@ -7,11 +7,11 @@ use serde::{Serialize, Serializer};
 
 use crate::ast::{AttributeValue, ElementNode, Node};
 use crate::diagnostics::FormatError;
-use crate::expression::{Condition, EventArgument, Path, parse_handler, print_path};
+use crate::expression::{Condition, EventArgument, Path, parse_handler, parse_path, print_path};
 use crate::parser::parse;
 use crate::project::ProjectSource;
 use crate::rich_text::RichKind;
-use crate::semantics::{DEFAULT_SLOT, Meaning, meaning_of, static_value};
+use crate::semantics::{CHART_ATTRIBUTES, ChartKind, DEFAULT_SLOT, Meaning, meaning_of, static_value};
 use crate::text::{self, encode_uri_component, is_blank, is_markup_space};
 use crate::tree::{NodePath, is_space};
 use crate::types::{Literal, Member, Members, Prop, Type, TypeTable, print_type, resolve_path};
@@ -174,12 +174,42 @@ pub enum ModelNode {
         list: ResolvedPath,
         key: ResolvedPath,
         children: Vec<ModelNode>,
+        /// With it, the list is not the one of the path, but the shapes that draw it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        chart: Option<Box<ModelChart>>,
     },
     Slot {
         at: NodePath,
         slot: String,
         children: Vec<ModelNode>,
     },
+}
+
+/// What a function of `chart.ts` needs, with the path of the list.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ModelChart {
+    pub draws: ChartDraws,
+    /// `edge` is the line of an area.
+    pub part: &'static str,
+    /// Where the numbers are in each `item`, one for each series. In the labels, where the text is.
+    pub of: Vec<ResolvedPath>,
+    /// Which of them is drawn.
+    pub series: usize,
+    pub stacked: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ticks: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min: Option<ModelValue<Literal>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<ModelValue<Literal>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChartDraws {
+    Shapes,
+    Ticks,
+    Labels,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -386,8 +416,9 @@ impl Builder<'_> {
                 let mut inner = scope.clone();
                 inner.insert(each.variable.clone(), Member { kind: (**of).clone(), optional: false });
                 let (key, children) = (self.path(&key, &inner)?, children(&inner)?);
-                ModelNode::Each { at, variable: each.variable, list, key, children }
+                ModelNode::Each { at, variable: each.variable, list, key, children, chart: None }
             }
+            Meaning::Chart(kind) => ModelNode::Element(self.chart(node, kind, at, scope)?),
             Meaning::Slot(slot) => {
                 let children = children(scope)?;
                 ModelNode::Slot { at, slot, children }
@@ -426,6 +457,139 @@ impl Builder<'_> {
             }
         }
         Ok(ModelElement { at, name: node.name.clone(), attributes, handlers: self.handlers(node, scope)?, children, link })
+    }
+
+    /// An `<svg>` with a list of shapes. It has a look of its own, which any rule of the component changes.
+    ///
+    /// The shapes are stretched to its size, and the texts must not be. So with them the shapes are in an `<svg>`
+    /// inside, and what is around them is placed in percentages.
+    fn chart(&self, node: &ElementNode, kind: ChartKind, at: NodePath, scope: &Members) -> Result<ModelElement, FormatError> {
+        let own = ElementNode {
+            name: "svg".into(),
+            attributes: node.attributes.iter().filter(|attribute| !CHART_ATTRIBUTES.contains(&attribute.name.as_str())).cloned().collect(),
+            children: Vec::new(),
+            ..node.clone()
+        };
+        let mut svg = self.element(&own, at, scope, false)?;
+        let is_ring = kind == ChartKind::Ring;
+        let has_axes = !is_ring && (node.attribute("labels").is_some() || node.attribute("ticks").is_some());
+        let stretched = [("viewBox", "0 0 300 100"), ("preserveAspectRatio", "none"), ("overflow", "visible")];
+        let of_svg: &[(&str, &str)] = match (is_ring, has_axes) {
+            (true, _) => &[("viewBox", "0 0 100 100"), ("overflow", "visible")],
+            (_, true) => &[("width", "100%"), ("height", "200"), ("overflow", "visible")],
+            _ => &stretched,
+        };
+        // Without a name it says nothing to who does not see it, so it is as if it were not there.
+        let is_named = ["aria-label", "aria-labelledby"].iter().any(|name| node.attribute(name).is_some());
+        let role = if is_named { ("role", "img") } else { ("aria-hidden", "true") };
+        let missing = of_svg.iter().chain([&role]).filter(|(name, _)| node.attribute(name).is_none()).map(|(name, value)| fixed(name, value));
+        svg.attributes.extend(missing.collect::<Vec<_>>());
+
+        let values = node.attribute("values").ok_or_else(|| broken("no values"))?;
+        let AttributeValue::Expression { condition } = &values.value else { return Err(broken("no values")) };
+        let list = self.path(&condition.path, scope)?;
+        let inside = |text: &str| -> Result<ResolvedPath, FormatError> {
+            let Type::Array { of: item } = &list.kind else { return Err(broken("not a list")) };
+            let path = parse_path(text).ok_or_else(|| broken("not a path"))?;
+            let inner = Members::from_iter([("item".to_owned(), Member { kind: (**item).clone(), optional: false })]);
+            self.path(&[vec!["item".into()], path].concat(), &inner)
+        };
+        let of = match node.attribute("of") {
+            Some(of) => static_value(of)?.split_whitespace().map(inside).collect::<Result<Vec<_>, _>>()?,
+            None => Vec::new(),
+        };
+        let limit = |name: &str| -> Result<Option<ModelValue<Literal>>, FormatError> {
+            let Some(attribute) = node.attribute(name) else { return Ok(None) };
+            Ok(Some(match &attribute.value {
+                AttributeValue::Expression { condition } => ModelValue::Expression { condition: self.condition(condition, scope)? },
+                _ => ModelValue::Static { value: literal_of(&Type::Number, static_value(attribute)?) },
+            }))
+        };
+        let ticks = node.attribute("ticks").map(static_value).transpose()?.and_then(|ticks| ticks.parse().ok());
+        let chart = ModelChart {
+            draws: ChartDraws::Shapes,
+            part: kind.as_str(),
+            of,
+            series: 0,
+            stacked: node.attribute("stacked").is_some(),
+            ticks,
+            min: limit("min")?,
+            max: limit("max")?,
+        };
+
+        // No name of the format has an underscore.
+        let variable = if scope.contains_key("shape") { "shape_" } else { "shape" };
+        let shape = |name: &str, kind: Type| ResolvedPath { path: vec![variable.into(), name.into()], optional: vec![false, false], kind };
+        let given = |name: &str, field: &str, kind: Type| ModelAttribute {
+            name: name.into(),
+            value: ModelValue::Expression { condition: ResolvedCondition { path: shape(field, kind), negated: false } },
+        };
+        let each = |chart: ModelChart, child: ModelNode| ModelNode::Each {
+            at: NodePath::new(),
+            variable: variable.into(),
+            list: list.clone(),
+            key: shape("id", Type::Number),
+            children: vec![child],
+            chart: Some(Box::new(chart)),
+        };
+        let count = chart.of.len().max(1);
+        let draw = |part: &'static str, class: &str, series: usize, look: &[(&str, &str)]| {
+            // A legend with the same class has the same color.
+            let name = chart.of.get(series).filter(|_| count > 1).map(|of| of.path[1..].join("-"));
+            let mut attributes = vec![fixed("class", &name.map_or(class.to_owned(), |name| format!("{class} {name}")))];
+            attributes.push(given("d", "d", Type::String));
+            if part == "ring" {
+                attributes.push(given("stroke-opacity", "opacity", Type::Number));
+            }
+            if series > 0 {
+                // To tell them apart until they have a color.
+                let share = 100 - 75 * series / count;
+                attributes.push(fixed("color", &format!("color-mix(in srgb, currentColor {share}%, transparent)")));
+            }
+            attributes.extend(look.iter().map(|(name, value)| fixed(name, value)));
+            each(ModelChart { part, series, ..chart.clone() }, drawn("path", attributes, Vec::new()))
+        };
+        const LINE: [(&str, &str); 5] =
+            [("fill", "none"), ("stroke", "currentColor"), ("stroke-width", "2"), ("stroke-linejoin", "round"), ("vector-effect", "non-scaling-stroke")];
+        const RING: [(&str, &str); 3] = [("fill", "none"), ("stroke", "currentColor"), ("stroke-width", "12")];
+        const AREA: [(&str, &str); 2] = [("fill", "currentColor"), ("fill-opacity", "0.15")];
+        let shapes: Vec<ModelNode> = match kind {
+            ChartKind::Line => (0..count).map(|series| draw("line", "line", series, &LINE)).collect(),
+            ChartKind::Area => (0..count).flat_map(|series| [draw("area", "area", series, &AREA), draw("edge", "line", series, &LINE)]).collect(),
+            ChartKind::Bars => (0..count).map(|series| draw("bars", "bar", series, &[("fill", "currentColor")])).collect(),
+            ChartKind::Ring => {
+                let place = [("class", "rest"), ("cx", "50"), ("cy", "50"), ("r", "44"), ("stroke-opacity", "0.12")];
+                let rest = drawn("circle", place.iter().chain(&RING).map(|(name, value)| fixed(name, value)).collect(), Vec::new());
+                // Only a whole that is said can have something left.
+                chart.max.is_some().then_some(rest).into_iter().chain([draw("ring", "ring", 0, &RING)]).collect()
+            }
+        };
+        if !has_axes {
+            svg.children = shapes;
+            return Ok(svg);
+        }
+
+        let text = |look: &[(&str, &str)], place: &str, chart: ModelChart| {
+            let mut attributes: Vec<ModelAttribute> = look.iter().map(|(name, value)| fixed(name, value)).collect();
+            attributes.extend([given(place, "at", Type::String), fixed("fill", "currentColor"), fixed("fill-opacity", "0.65")]);
+            each(chart, drawn("text", attributes, vec![ModelNode::Expression { at: NodePath::new(), path: shape("text", Type::String) }]))
+        };
+        if ticks.is_some() {
+            let chart = ModelChart { draws: ChartDraws::Ticks, ..chart.clone() };
+            let mut grid = vec![fixed("class", "grid"), fixed("x2", "100%")];
+            grid.extend(["y1", "y2"].map(|name| given(name, "at", Type::String)));
+            grid.extend([fixed("stroke", "currentColor"), fixed("stroke-opacity", "0.15")]);
+            svg.children.push(each(chart.clone(), drawn("line", grid, Vec::new())));
+            svg.children.push(text(&[("class", "tick"), ("x", "-8"), ("dy", "0.32em"), ("text-anchor", "end")], "y", chart));
+        }
+        let size = [("width", "100%"), ("height", "100%")];
+        svg.children.push(drawn("svg", stretched.iter().chain(&size).map(|(name, value)| fixed(name, value)).collect(), shapes));
+        if let Some(labels) = node.attribute("labels") {
+            let of = vec![inside(static_value(labels)?.trim())?];
+            let chart = ModelChart { draws: ChartDraws::Labels, of, ..chart.clone() };
+            svg.children.push(text(&[("class", "label"), ("y", "100%"), ("dy", "1.6em"), ("text-anchor", "middle")], "x", chart));
+        }
+        Ok(svg)
     }
 
     fn link(&self, node: &ElementNode, scope: &Members) -> Result<Option<ModelLink>, FormatError> {
@@ -548,6 +712,14 @@ impl Builder<'_> {
     }
 }
 
+fn fixed(name: &str, value: &str) -> ModelAttribute {
+    ModelAttribute { name: name.into(), value: ModelValue::Static { value: AttributeText::Text(value.into()) } }
+}
+
+fn drawn(name: &str, attributes: Vec<ModelAttribute>, children: Vec<ModelNode>) -> ModelNode {
+    ModelNode::Element(ModelElement { at: NodePath::new(), name: name.into(), attributes, handlers: Vec::new(), children, link: None })
+}
+
 /// Validation finds these before, so only static HTML that nobody checked has them.
 fn broken(what: &str) -> FormatError {
     FormatError::new("invalid-model", format!("This has no model: {what}."), None)
@@ -584,6 +756,51 @@ pub fn print_access(ResolvedPath { path, optional, .. }: &ResolvedPath) -> Strin
         result.push_str(name);
     }
     result
+}
+
+/// The list of an `each` as JavaScript, and whether it may be missing.
+pub fn print_list(list: &ResolvedPath, chart: Option<&ModelChart>) -> (String, bool) {
+    let (path, is_optional) = (print_access(list), list.optional.last() == Some(&true));
+    let Some(chart) = chart else { return (path, is_optional) };
+    let mut row: Vec<String> = chart.of.iter().map(print_access).collect();
+    let values = match (row.len(), &list.kind) {
+        (0, Type::Array { .. }) => path,
+        (0, _) => format!("[{path}]"),
+        (count, _) => {
+            let row = if count == 1 { row.remove(0) } else { format!("[{}]", row.join(", ")) };
+            format!("{path}{}map((item) => {row})", if is_optional { "?." } else { "." })
+        }
+    };
+    let part = chart.part;
+    if chart.draws == ChartDraws::Labels {
+        return (format!("drawLabels('{part}', {values})"), false);
+    }
+    let limit = |name: &str, limit: &Option<ModelValue<Literal>>| match limit {
+        Some(ModelValue::Expression { condition }) => Some(format!("{name}: {}", print_resolved(condition))),
+        Some(ModelValue::Static { value: Literal::Number(number) }) => Some(format!("{name}: {}", crate::json::print_number(*number))),
+        _ => None,
+    };
+    let options = [
+        (chart.series > 0).then(|| format!("series: {}", chart.series)),
+        (chart.stacked && chart.of.len() > 1).then(|| "stacked: true".to_owned()),
+        limit("min", &chart.min),
+        limit("max", &chart.max),
+        chart.ticks.map(|ticks| format!("ticks: {ticks}")),
+    ];
+    let options: Vec<String> = options.into_iter().flatten().collect();
+    let options = if options.is_empty() { String::new() } else { format!(", {{ {} }}", options.join(", ")) };
+    let function = if chart.draws == ChartDraws::Ticks { "drawTicks" } else { "drawChart" };
+    (format!("{function}('{part}', {values}{options})"), false)
+}
+
+impl ModelChart {
+    /// The paths that it uses, apart from the one of the list.
+    pub fn paths(&self) -> impl Iterator<Item = &ResolvedPath> {
+        [&self.min, &self.max].into_iter().flatten().filter_map(|limit| match limit {
+            ModelValue::Expression { condition } => Some(&condition.path),
+            ModelValue::Static { .. } => None,
+        })
+    }
 }
 
 pub fn print_resolved(condition: &ResolvedCondition) -> String {

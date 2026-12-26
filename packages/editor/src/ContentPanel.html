@@ -3,13 +3,15 @@
 
   const AddPair = await import('./AddPair.html')
   const ValueField = await import('./ValueField.html')
+  /** `ChartPanel` has them. */
+  const OF_CHART = new Set(['kind', 'values', 'of', 'stacked', 'min', 'max', 'labels', 'ticks', 'aria-label'])
   const { BOOLEAN_ATTRIBUTES } = await import('@onesight/core')
   const { textOf, textSource } = await import('./tree')
 
-  $: text = textOf(node)
+  $: text = node.type === 'element' && node.name === 'chart' ? undefined : textOf(node)
   $: signature = node.type === 'element' && node.name.includes('-') ? $raw(project?.components.get(node.name)?.props) : undefined
 
-  const attributesOf = (from: Node, props: typeof signature) => (from.type !== 'element' ? [] : from.attributes.map(({ name, value }) => {
+  const attributesOf = (from: Node, props: typeof signature) => (from.type !== 'element' ? [] : from.attributes.filter(({ name }) => from.name !== 'chart' || !OF_CHART.has(name)).map(({ name, value }) => {
     const type = props?.find((prop) => prop.name === name)?.type
     const { condition } = value.kind === 'expression' ? value : { condition: undefined }
     return {

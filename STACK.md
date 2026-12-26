@@ -251,6 +251,8 @@ Ctrl+K (or the tools above it) set strong, emphasis and link, and Shift+Enter br
 A `RichBlocks` also has tools for paragraphs, headings, lists and quotes. There, Enter starts another
 paragraph or item, Tab puts an item inside the one before, what is pasted is cleaned, and Escape
 or Ctrl+Enter ends and saves.
+A text of the example, such as the one of each thing of a list, is changed there too, and only in that example.
+"Values" in the inspector also has the texts that can be left out, such as the `current` of one link, and an empty one takes it away.
 
 With nothing selected (the "Design" button), the inspector has the values of the design system:
 colors, spaces, corners, text sizes, fonts, shadows and widths, sorted by what they are and what
@@ -289,7 +291,13 @@ In the MCP server, `read_exports` says the same and `set_export` changes it, wit
 "Data" in the inspector says where what an element shows comes from: a text, an attribute, a list to repeat or a condition
 is connected to a property, to a text of the site or to something new, which is created with its type and its example.
 Writing `{name}` creates the property too. What is inserted brings the data that it lacks, and HTML or an SVG can be
-pasted on the canvas. "Another rule…" styles what cannot be selected, such as `.card:hover`, and writes `@keyframes`.
+pasted on the canvas. "Another rule…" styles what cannot be selected, such as `.card:hover`, and takes whole rules,
+one or many, with their `@media` and `@keyframes`.
+
+The + of the bar next to the selected element, or `A`, adds things one after another: the data of the component, elements, texts of the
+site and components, found by name or by what they say. Data goes in drawn and connected (`adding.ts`): a title is a heading,
+a list is repeated, and a part of the texts has all that it says. A name that does not exist yet is a new text.
+The components of the project that take a data, or each one of a list, are offered with it (`fitting.ts`), and go first where they already do in others.
 
 The panels at the sides fold to a narrow strip, remembered in the browser. The left one keeps the icons to insert, without the list and the nodes.
 
@@ -299,6 +307,9 @@ placed: rows, columns, a grid and their alignment.
 Each icon shows what the element has now. Pointing at an option previews it and a click saves
 it; the colors and shadows offered are the custom properties of the project and the site.
 "Only this one" gives the element a class of its own when its rule is shared.
+
+"Chart" in "Insert" draws the first list of numbers that the component has, or takes one as an example. Its panel has the kind, which data it
+shows, its series with their colors, its axes, from where to where, and its name. The first axis also gives the chart the padding that its texts need.
 
 A double click on an image, or "Change image" in the same bar, shows the images of the site
 (it needs `public` in `onesight.json`). `photo-sm.webp` and `photo-lg.webp` are one image with two
@@ -313,7 +324,9 @@ The border can be changed in one side, and the corners one by one.
 
 "Check" runs the accessibility check of the `check_accessibility` tool with every example, again
 after each change, and a click on a problem goes to its element. It needs Chromium,
-like the tool.
+like the tool. Before, it lists what is still as it was inserted, here and in the components inside: the text
+of a new element ("Heading"), a link to `#`, an image that is missing, and a prop whose text is only its name
+(`crumb="crumb"`). The button counts them. A text that is right can be the same as a name, so it is something to look at.
 
 The background can also have an image of the site, with how it fills the element and from where,
 or a gradient. In the bar of the gradient, a click adds a color, pulling moves it, and Delete

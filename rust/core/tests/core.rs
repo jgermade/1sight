@@ -72,3 +72,59 @@ fn writes_new_rules_in_the_style_of_the_file() {
     assert_eq!(set(".a {\n\tcolor:red\n}\n", None), ".a {\n\tcolor:red;\n\tgap:1px\n}\n");
     assert_eq!(set(".a { top: 0 }\n", Some("(width < 600px)")), ".a { top: 0 }\n@media (width < 600px) {\n  .a {\n    gap: 1px;\n  }\n}\n");
 }
+
+fn chart_problem(chart: &str, css: &str) -> Option<String> {
+    let types = "export interface Sale {\n  id: string\n  amount: number\n  tax?: number\n  web: number\n}\n";
+    let html = format!(
+        "<template component=\"a-b\" props=\"sales: Sale[]; plain: number[]; share: number; name: string; top?: number\"><div>{chart}</div></template>"
+    );
+    let source =
+        ComponentSource { html, css: css.into(), fixtures: r#"{ "default": { "props": { "sales": [], "plain": [], "share": 1, "name": "a" } } }"#.into() };
+    let project =
+        ProjectSource { types: types.into(), tokens: String::new(), views: String::new(), components: [("a-b".to_owned(), source)].into(), content: None };
+    let problems = compile_project(&project).err().unwrap_or_default();
+    problems.into_iter().map(|problem| problem.diagnostic.message).next()
+}
+
+#[test]
+fn knows_what_a_chart_can_draw() {
+    for chart in [
+        r#"<chart kind="line" values="{plain}"></chart>"#,
+        r#"<chart class="a" kind="bars" values="{sales}" of="amount" min="-1.5" max="{top}"></chart>"#,
+        r#"<chart kind="ring" values="{share}" max="100"></chart>"#,
+        r#"<chart kind="bars" values="{sales}" of="amount web" stacked labels="id" ticks="4"></chart>"#,
+        r#"<chart kind="line" values="{plain}" ticks="4"></chart>"#,
+    ] {
+        assert_eq!(chart_problem(chart, ""), None, "{chart}");
+    }
+    for (chart, problem) in [
+        (r#"<chart values="{plain}"></chart>"#, "needs a \"kind\""),
+        (r#"<chart kind="pie" values="{plain}"></chart>"#, "line, area, bars or ring"),
+        (r#"<chart kind="line"></chart>"#, "needs its \"values\""),
+        (r#"<chart kind="line" values="1 2"></chart>"#, "a list of the data"),
+        (r#"<chart kind="line" values="{sales}"></chart>"#, "Say with \"of\""),
+        (r#"<chart kind="line" values="{sales}" of="total"></chart>"#, "have no \"total\""),
+        (r#"<chart kind="line" values="{sales}" of="id"></chart>"#, "shows numbers"),
+        (r#"<chart kind="line" values="{sales}" of="tax"></chart>"#, "can be missing"),
+        (r#"<chart kind="line" values="{plain}" of="x"></chart>"#, "have no \"x\""),
+        (r#"<chart kind="ring" values="{share}" of="x"></chart>"#, "needs a list"),
+        (r#"<chart kind="line" values="{name}"></chart>"#, "shows numbers"),
+        (r#"<chart kind="ring" values="{plain}" min="1"></chart>"#, "always starts at 0"),
+        (r#"<chart kind="line" values="{plain}" max="a"></chart>"#, "must be a number"),
+        (r#"<chart kind="line" values="{sales}" of="amount total"></chart>"#, "have no \"total\""),
+        (r#"<chart kind="line" values="{sales}" of="web web"></chart>"#, "twice"),
+        (r#"<chart kind="line" values="{sales}" of="web amount" stacked></chart>"#, "Only bars and areas"),
+        (r#"<chart kind="bars" values="{sales}" of="web amount" stacked="false"></chart>"#, "written alone"),
+        (r#"<chart kind="ring" values="{sales}" of="web amount"></chart>"#, "one series"),
+        (r#"<chart kind="ring" values="{sales}" of="web" labels="id"></chart>"#, "no axis"),
+        (r#"<chart kind="line" values="{sales}" of="web" labels="tax"></chart>"#, "always there"),
+        (r#"<chart kind="line" values="{plain}" labels="month"></chart>"#, "have no \"month\""),
+        (r#"<chart kind="line" values="{plain}" ticks="0"></chart>"#, "from 1 to 20"),
+        (r#"<chart kind="line" values="{plain}">x</chart>"#, "has no content"),
+        (r#"<chart kind="line" values="{plain}" style="x"></chart>"#, "component CSS"),
+    ] {
+        let found = chart_problem(chart, "").unwrap_or_default();
+        assert!(found.contains(problem), "{chart}: {found}");
+    }
+    assert!(chart_problem("", "div chart { color: red }").unwrap().contains("is an <svg>"));
+}

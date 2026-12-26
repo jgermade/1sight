@@ -6,7 +6,8 @@ use onesight_core::css::{scope_attribute, scope_css};
 use onesight_core::diagnostics::FormatError;
 use onesight_core::json::print_number;
 use onesight_core::model::{
-    AttributeText, CompiledProject, ComponentModel, ModelElement, ModelLink, ModelNode, ModelValue, named_types, pascal_case, print_resolved, walk_model,
+    AttributeText, ChartDraws, CompiledProject, ComponentModel, ModelElement, ModelLink, ModelNode, ModelValue, named_types, pascal_case, print_resolved,
+    walk_model,
 };
 use onesight_core::semantics::DEFAULT_SLOT;
 use onesight_core::text::{is_space, utf16_len};
@@ -27,7 +28,40 @@ pub fn shared_files(project: &CompiledProject) -> ExportResult {
     let files = [("types.ts".to_owned(), project.types.clone()), ("tokens.css".to_owned(), project.tokens.clone())];
     let mut result = ExportResult { files: files.into(), warnings: Vec::new() };
     add_away(&mut result, project);
+    add_chart(&mut result, project);
     result
+}
+
+/// What draws the charts, if there is any.
+pub fn add_chart(result: &mut ExportResult, project: &CompiledProject) {
+    if project.components.values().any(has_chart) {
+        result.files.insert("chart.ts".into(), include_str!("chart.ts").into());
+    }
+}
+
+pub fn has_chart(model: &ComponentModel) -> bool {
+    let mut found = false;
+    walk_model(std::slice::from_ref(&model.root), &mut |node| found |= matches!(node, ModelNode::Each { chart: Some(_), .. }));
+    found
+}
+
+/// The functions of `chart.ts` that a component calls.
+pub fn chart_functions(model: &ComponentModel) -> String {
+    let mut found = BTreeSet::new();
+    walk_model(std::slice::from_ref(&model.root), &mut |node| {
+        if let ModelNode::Each { chart: Some(chart), .. } = node {
+            found.insert(match chart.draws {
+                ChartDraws::Shapes => "drawChart",
+                ChartDraws::Labels => "drawLabels",
+                ChartDraws::Ticks => "drawTicks",
+            });
+        }
+    });
+    found.into_iter().collect::<Vec<_>>().join(", ")
+}
+
+pub fn import_chart(model: &ComponentModel) -> String {
+    format!("import {{ {} }} from '../chart'", chart_functions(model))
 }
 
 /// What tells `escape` and `outside`, if something hears them.

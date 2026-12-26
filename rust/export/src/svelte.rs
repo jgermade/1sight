@@ -7,7 +7,7 @@ use onesight_core::diagnostics::FormatError;
 use onesight_core::json::quote;
 use onesight_core::model::{
     AttributeText, CompiledProject, ComponentModel, ModelArgument, ModelAttribute, ModelElement, ModelHandler, ModelInstance, ModelLink, ModelNode, ModelValue,
-    ResolvedPath, pascal_case, print_access, print_resolved, print_rich_text, walk_model,
+    ResolvedPath, pascal_case, print_access, print_list, print_resolved, print_rich_text, walk_model,
 };
 use onesight_core::semantics::DEFAULT_SLOT;
 use onesight_core::text::{is_markup_space, run};
@@ -44,6 +44,9 @@ fn print_component(model: &ComponentModel, is_application: bool) -> String {
     if has_links {
         script.push(format!("import {{ {}linkTo }} from '../links.svelte'", if is_heard { "also, " } else { "" }));
     }
+    if code::has_chart(model) {
+        script.push(code::import_chart(model));
+    }
     if code::hears_away(model) {
         script.push("import '../away'".into());
     }
@@ -75,7 +78,7 @@ fn print_component(model: &ComponentModel, is_application: bool) -> String {
     let script = script.join("\n");
     let script: Vec<String> = script.split('\n').map(|line| if line.is_empty() { String::new() } else { format!("  {line}") }).collect();
     let name = &model.name;
-    let markup = Printer { component: name, is_application, event, hoisted: 0 }.node(&model.root, 0);
+    let markup = Printer { component: name, is_application, event, hoisted: 0, is_in_pre: false }.node(&model.root, 0);
     format!("<!-- Generated from {name}.html. Do not edit. -->\n\n<script lang=\"ts\">\n{}\n</script>\n\n{markup}\n", script.join("\n"))
 }
 
@@ -85,6 +88,8 @@ struct Printer<'a> {
     /// Name of the parameter of the handlers.
     event: &'static str,
     hoisted: usize,
+    /// Where every space is seen, so nothing goes in a line of its own.
+    is_in_pre: bool,
 }
 
 impl Printer<'_> {
@@ -94,8 +99,8 @@ impl Printer<'_> {
             ModelNode::Expression { path, .. } => format!("{{{}}}", print_access(path)),
             ModelNode::Rich { path, .. } => format!("{{@html {}}}", print_rich_text(path)),
             ModelNode::If { condition, children, .. } => self.block(&format!("{{#if {}}}", print_resolved(condition)), children, "{/if}", indent),
-            ModelNode::Each { variable, list, key, children, .. } => {
-                let open = format!("{{#each {} as {variable} ({})}}", print_access(list), print_access(key));
+            ModelNode::Each { variable, list, key, children, chart, .. } => {
+                let open = format!("{{#each {} as {variable} ({})}}", print_list(list, chart.as_deref()).0, print_access(key));
                 self.block(&open, children, "{/each}", indent)
             }
             ModelNode::Slot { slot, children, .. } => {
@@ -125,7 +130,11 @@ impl Printer<'_> {
         if VOID_ELEMENTS.contains(&name) {
             return format!("{open} />");
         }
-        self.block(&format!("{open}>"), &node.children, &format!("</{name}>"), indent)
+        let was_in_pre = self.is_in_pre;
+        self.is_in_pre |= name == "pre";
+        let printed = self.block(&format!("{open}>"), &node.children, &format!("</{name}>"), indent);
+        self.is_in_pre = was_in_pre;
+        printed
     }
 
     fn instance(&mut self, node: &ModelInstance, indent: usize) -> String {
@@ -177,7 +186,7 @@ impl Printer<'_> {
             return format!("{open}{close}");
         }
         let last = children.len() - 1;
-        if code::is_inline(children) || matches!(children, [ModelNode::Rich { .. }]) {
+        if self.is_in_pre || code::is_inline(children) || matches!(children, [ModelNode::Rich { .. }]) {
             let content = children.iter().enumerate().map(|(index, child)| match child {
                 ModelNode::Text { value, .. } => print_text(value, index == 0, index == last),
                 _ => self.node(child, indent),
@@ -240,7 +249,10 @@ fn names_in(instance: &ModelInstance) -> HashSet<&str> {
             let ResolvedPath { path, .. } = match node {
                 ModelNode::Expression { path, .. } | ModelNode::Rich { path, .. } => path,
                 ModelNode::If { condition, .. } => &condition.path,
-                ModelNode::Each { list, .. } => list,
+                ModelNode::Each { list, chart, .. } => {
+                    names.extend(chart.iter().flat_map(|chart| chart.paths()).map(|path| path.path[0].as_str()));
+                    list
+                }
                 ModelNode::Slot { slot, .. } => {
                     names.insert(slot_prop(slot));
                     return;

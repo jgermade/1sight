@@ -5,6 +5,12 @@ export const STRESS_TYPES = `
 export interface Person { id: string; name: string; boss?: Person; tags?: string[] }
 export interface Writer { id: string; bio: RichText }
 export interface XBox { id: string }
+export interface XPart { id: string; label: string; on: boolean }
+export interface XGroup { name: string; items: XPart[] }
+export interface XSize { value: number }
+export interface XExtra { back: number }
+export interface XSale { month: string; web: number; store: number; extra: XExtra }
+export interface XPoint { id: string; size: XSize }
 `
 
 const person = { id: 'p1', name: 'Ana', boss: { id: 'p2', name: 'Bo', tags: ['x', 'y'] } }
@@ -56,6 +62,23 @@ export const STRESS: Readonly<Record<string, ComponentSource>> = {
       },
       more: { props: { title: 'plain {{ x }} { y }', note: '', label: '&copy; <br />', people: [{ id: 'a', bio: '<em>A</em>' }, { id: 'b', bio: 'B' }] } },
     }),
+  },
+  // What a condition says that is there can go where nothing may be missing.
+  'x-sure': {
+    html: `<template component="x-sure" props="person: Person; note?: string">
+      <div>
+        <template if="note"><x-plain text="{note}"></x-plain></template>
+        <template if="person.boss"><p><x-plain text="{person.boss.name}"></x-plain></p></template>
+        <template if="person.boss.tags"><template each="tag of person.boss.tags" key="tag"><x-plain text="{tag}"></x-plain></template></template>
+      </div>
+    </template>`,
+    css: '',
+    fixtures: JSON.stringify({ default: { props: { person, note: 'n' } }, less: { props: { person: { id: 'p3', name: 'Cy' } } } }),
+  },
+  'x-plain': {
+    html: `<template component="x-plain" props="text: string"><b>{text}</b></template>`,
+    css: '',
+    fixtures: JSON.stringify({ default: { props: { text: 'x' } } }),
   },
   'x-blocks': {
     html: `<template component="x-blocks" props="body: RichBlocks; title: RichText; more?: RichBlocks">
@@ -213,6 +236,65 @@ export const STRESS: Readonly<Record<string, ComponentSource>> = {
     </template>`,
     css: `@keyframes blink { from { opacity: 1 } to { opacity: 1 } } p { animation: blink 1s; color: teal } p:first-child::before { content: '>' }`,
     fixtures: JSON.stringify({ default: { props: { box: { id: '9' } } } }),
+  },
+  // In a <pre>, every space is seen: also the ones between the lines and the words of a list.
+  'x-code': {
+    html: `<template component="x-code" props="groups: XGroup[]"><pre><template each="group of groups" key="group.name"><code>{group.name}<template each="item of group.items" key="item.id"><i>{item.label}</i><template if="item.on"><b>on</b></template></template></code></template></pre></template>`,
+    css: `code { display: block; min-height: 20px } i { color: teal } b { color: red }`,
+    fixtures: JSON.stringify({ default: { props: { groups: [{ name: '  a', items: [{ id: '1', label: ' = ', on: true }, { id: '2', label: '{ }', on: false }] }, { name: 'b', items: [] }] } } }),
+  },
+  // A list with several elements each time, in a drawing.
+  'x-axis': {
+    html: `<template component="x-axis" props="items: XPart[]; width: number"><svg viewBox="0 0 100 60" width="200"><template each="item of items" key="item.id"><line x1="0" x2="{width}" y1="{item.id}" y2="{item.id}"></line><text x="4" y="{item.id}">{item.label}</text></template></svg></template>`,
+    css: `line { stroke: teal; stroke-width: 2 } text { fill: navy; font: 10px monospace }`,
+    fixtures: JSON.stringify({ default: { props: { width: 80, items: [{ id: '20', label: 'a', on: true }, { id: '40', label: 'b', on: false }] } } }),
+  },
+  // Charts, also in the content of another component, with the name of the variable that they use.
+  'x-charts': {
+    html: `<template component="x-charts" props="shape: XPoint[]; plain?: number[]; share: number; top?: number">
+      <div class="charts">
+        <chart kind="line" values="{plain}"></chart>
+        <chart class="sales" kind="area" values="{shape}" of="size.value" aria-label="Sales"></chart>
+        <chart class="tall" kind="bars" values="{shape}" of="size.value" min="-20" max="{top}"></chart>
+        <x-box tone="b">
+          <template slot="icon"><chart class="dial" kind="ring" values="{share}" max="100"></chart></template>
+          <chart class="dial" kind="ring" values="{shape}" of="size.value"></chart>
+        </x-box>
+      </div>
+    </template>`,
+    css: `.charts { width: 260px } .charts > svg { display: block; width: 100%; margin: 8px 0; color: teal } .sales .line { stroke: navy; stroke-width: 4 } .tall { height: 60px } .bar:nth-child(2) { fill: orange } .dial { width: 60px } .ring { stroke: #c2410c } .rest { stroke: navy }`,
+    fixtures: JSON.stringify({
+      default: { props: { share: 58, top: 90, plain: [3, 9, 4, 12], shape: [{ id: 'a', size: { value: 40 } }, { id: 'b', size: { value: -12 } }, { id: 'c', size: { value: 75.5 } }] } },
+      bare: { props: { share: 100, shape: [{ id: 'a', size: { value: 7 } }] } },
+      none: { props: { share: 0, plain: [], shape: [] } },
+    }),
+  },
+  // Several series, with axes. The names of the series are classes, also in a legend.
+  'x-series': {
+    html: `<template component="x-series" props="points: XSale[]; top?: number">
+      <div class="all">
+        <chart class="c" kind="bars" values="{points}" of="web store" labels="month" ticks="4" aria-label="Sales"></chart>
+        <chart class="c" kind="bars" values="{points}" of="web store" stacked labels="month" ticks="3"></chart>
+        <chart class="c" kind="area" values="{points}" of="web store extra.back" stacked ticks="4"></chart>
+        <chart class="c" kind="line" values="{points}" of="web store" min="0" max="{top}" labels="month"></chart>
+        <chart kind="bars" values="{points}" of="web extra.back"></chart>
+        <p class="web">Web</p>
+      </div>
+    </template>`,
+    css: `.all { width: 300px } .all > svg { display: block; box-sizing: border-box; width: 100%; height: 130px; padding: 8px 8px 24px 40px; font: 10px monospace } .web { color: navy } .store { color: orange } .grid { stroke: teal } .label { fill: #555 }`,
+    fixtures: JSON.stringify({
+      default: { props: { top: 120, points: [
+        { month: 'Jan', web: 30, store: 22, extra: { back: 5 } }, { month: 'Feb', web: 55.5, store: -18, extra: { back: 9 } }, { month: 'Mar', web: 95, store: 50, extra: { back: 0.3 } },
+      ] } },
+      one: { props: { points: [{ month: 'J', web: 0.2, store: 0.1, extra: { back: 0 } }] } },
+      none: { props: { points: [] } },
+    }),
+  },
+  // Its styles match the root of what it contains, and must not reach it.
+  'x-around': {
+    html: `<template component="x-around" props="html: RichText"><section class="box"><p>{html}</p><x-box open tone="b">in</x-box><b>own</b></section></template>`,
+    css: `.box { padding: 9px; border: 1px solid navy } section > * { margin-left: 30px; opacity: 0.5 } em { color: red }`,
+    fixtures: JSON.stringify({ default: { props: { html: 'a <em>b</em>' } } }),
   },
   // A view, with a component as its root and the name of a shared type.
   person: {

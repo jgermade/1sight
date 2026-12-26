@@ -31,6 +31,10 @@ export const ICONS = {
   decoration: 'M4.5 3.5v9M8 6h5.5M8 10h3.5M3 3.5h3M3 12.5h3',
   size: 'M2.5 5.5v5M13.5 5.5v5M2.5 8h11M5 6L3 8l2 2M11 6l2 2-2 2',
   palette: 'M8 1.8c-3.6 0-6.2 2.7-6.2 6.2S4.4 14.2 8 14.2c1.3 0 1.5-.9 1.1-1.7-.5-1.1.2-2.1 1.4-2.1h1.4c1.5 0 2.3-1 2.3-2.6C14.2 4.3 11.5 1.8 8 1.8zM5 8.2h.01M6.5 5.2h.01M9.9 5h.01',
+  chart: 'M2 11 6 6.5l3 2.5 5-6v10.5H2zM2 11v2.5',
+  chartLine: 'M2 11.5 6 6.5l3 3 5-6.5',
+  chartBars: 'M2.5 8.5h2.5v5H2.5zM6.8 3h2.5v10.5H6.8zM11 6h2.5v7.5H11z',
+  chartRing: 'M8 2a6 6 0 1 1-5.7 7.9M2.1 7A6 6 0 0 1 5 2.8',
   component: 'M8 1.8 14.2 8 8 14.2 1.8 8z',
   nestable: 'M8 1.8 14.2 8 8 14.2 1.8 8zM8 5.6v4.8M5.6 8h4.8',
   collapse: 'M2.5 2.5h11v11h-11zM6 2.5v11M11 6 9 8l2 2',
@@ -55,7 +59,7 @@ const TAGS: Readonly<Record<string, IconName>> = {
   p: 'text', span: 'text', strong: 'text', em: 'text', small: 'text', blockquote: 'text', figcaption: 'text', time: 'text',
   button: 'button', a: 'link', ul: 'list', ol: 'list', dl: 'list', table: 'list',
   label: 'field', input: 'field', select: 'field', br: 'text', textarea: 'field', form: 'field',
-  slot: 'slot', img: 'image', picture: 'image', video: 'image', svg: 'image', figure: 'image',
+  chart: 'chart', slot: 'slot', img: 'image', picture: 'image', video: 'image', svg: 'image', figure: 'image',
 }
 export const iconOfTag = (tag: string): IconName => (tag.includes('-') ? 'component' : TAGS[tag] ?? 'box')
 

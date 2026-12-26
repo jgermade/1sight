@@ -8,12 +8,12 @@ use crate::ast::{Attribute, AttributeValue, ElementNode, Node, Span};
 use crate::content::{ProjectContent, has_content, resolve_content};
 use crate::css::check_css;
 use crate::diagnostics::{Diagnostic, FormatError};
-use crate::expression::{Condition, EventArgument, parse_handler, print_condition, print_path};
+use crate::expression::{Condition, EventArgument, parse_handler, parse_path, print_condition, print_path};
 use crate::operations::is_view;
 use crate::parser::parse;
 use crate::project::{ComponentSource, ProjectSource};
 use crate::rich_text::{BLOCK_HOLDERS, RichKind, rich_text_problem};
-use crate::semantics::{DEFAULT_SLOT, Meaning, meaning_of, static_value};
+use crate::semantics::{CHART_ATTRIBUTES, ChartKind, DEFAULT_SLOT, Meaning, meaning_of, static_value};
 use crate::types::{
     Member, Members, Prop, Type, TypeTable, is_assignable, matches_type, number_length, parse_props, parse_types, print_type, resolve_path, unknown_type,
 };
@@ -298,6 +298,8 @@ impl<'a> ProjectChecker<'a> {
 #[derive(Clone)]
 struct Context {
     scope: Rc<Members>,
+    /// What the conditions around say that is there.
+    present: Rc<Vec<Vec<String>>>,
     inside_each: bool,
     inside_drawing: bool,
 }
@@ -376,7 +378,7 @@ impl ComponentChecker<'_, '_> {
         // A prop with a default is never missing inside the component.
         let scope = props.iter().map(|prop| (prop.name.clone(), Member { kind: prop.kind.clone(), optional: prop.optional })).collect();
         self.signature.props = props.into_iter().map(|prop| (prop.name.clone(), prop)).collect();
-        self.visit_all(&root.children, &Context { scope: Rc::new(scope), inside_each: false, inside_drawing: false });
+        self.visit_all(&root.children, &Context { scope: Rc::new(scope), present: Rc::default(), inside_each: false, inside_drawing: false });
 
         if is_view && !self.signature.slots.is_empty() {
             self.report("slot-in-view", "A view has no slots: nothing contains it.", root.span);
@@ -449,7 +451,11 @@ impl ComponentChecker<'_, '_> {
             Meaning::Fill(_) => self.report("misplaced-fill", "<template slot> must be a direct child of a component instance.", element.span),
             Meaning::If(condition) => {
                 self.type_of_condition(&condition, context, element.span);
-                self.visit_all(&element.children, context);
+                let mut present = Vec::clone(&context.present);
+                if !condition.negated {
+                    present.push(condition.path);
+                }
+                self.visit_all(&element.children, &Context { present: Rc::new(present), ..context.clone() });
             }
             Meaning::Each { each, key } => {
                 let list = self.type_of_path(&each.path, context, element.span);
@@ -470,7 +476,7 @@ impl ComponentChecker<'_, '_> {
                 let Some(Member { kind: Type::Array { of }, .. }) = list else { return };
                 let mut scope = Members::clone(&context.scope);
                 scope.insert(variable.clone(), Member { kind: *of, optional: false });
-                let inner = Context { scope: Rc::new(scope), inside_each: true, ..context.clone() };
+                let inner = Context { scope: Rc::new(scope), present: Rc::default(), inside_each: true, ..context.clone() };
                 if let Some(key) = self.type_of_path(&key, &inner, element.span)
                     && (key.optional || !is_printable(&key.kind))
                 {
@@ -488,9 +494,136 @@ impl ComponentChecker<'_, '_> {
                 self.signature.slots.insert(slot);
                 self.visit_all(&element.children, context);
             }
+            Meaning::Chart(kind) => {
+                let result = self.visit_chart(element, kind, context);
+                self.attempt(result);
+            }
             Meaning::Instance => self.visit_instance(element, context),
             Meaning::Element => self.visit_element(element, context),
         }
+    }
+
+    /// `<chart kind="area" values="{sales}" of="amount" max="100">`.
+    fn visit_chart(&mut self, element: &ElementNode, kind: ChartKind, context: &Context) -> Result<(), FormatError> {
+        for attribute in element.attributes.iter().filter(|attribute| !CHART_ATTRIBUTES.contains(&attribute.name.as_str())) {
+            let result = self.check_attribute(element, attribute, context);
+            self.attempt(result);
+        }
+        if let Some(node) = element.children.iter().find(|node| !node.is_blank()) {
+            self.report("invalid-chart", "A <chart> has no content: its texts go next to it.", node.span().or(element.span));
+        }
+        let mut fail = |message: String, span: Option<Span>| self.report("invalid-chart", message, span.or(element.span));
+        for (name, message) in [
+            ("min", "A ring always starts at 0, so it has no \"min\"."),
+            ("stacked", "A ring has one series, so there is nothing to stack."),
+            ("labels", "A ring has no axis. Its texts go next to it."),
+            ("ticks", "A ring has no axis. Its texts go next to it."),
+        ] {
+            if kind == ChartKind::Ring
+                && let Some(attribute) = element.attribute(name)
+            {
+                fail(message.into(), attribute.span);
+            }
+        }
+        if let Some(stacked) = element.attribute("stacked") {
+            let is_on = match &stacked.value {
+                AttributeValue::Bare => true,
+                AttributeValue::Static { value } => value.is_empty() || value == "stacked",
+                AttributeValue::Expression { .. } => false,
+            };
+            if !is_on {
+                fail("\"stacked\" is written alone, without a value, or left out.".into(), stacked.span);
+            } else if kind == ChartKind::Line {
+                fail("Only bars and areas are stacked: a line over another would say what it is not.".into(), stacked.span);
+            }
+        }
+        if let Some(ticks) = element.attribute("ticks")
+            && !static_value(ticks)?.parse::<u32>().is_ok_and(|ticks| (1..=20).contains(&ticks))
+        {
+            fail("\"ticks\" is at most how many steps the scale has, from 1 to 20.".into(), ticks.span);
+        }
+        let Some(values) = element.attribute("values") else {
+            fail("A <chart> needs its \"values\", as {sales}.".into(), None);
+            return Ok(());
+        };
+        let AttributeValue::Expression { condition: Condition { negated: false, path } } = &values.value else {
+            fail("The \"values\" of a <chart> are a list of the data, as {sales}.".into(), values.span);
+            return Ok(());
+        };
+        let list = self.type_of_path(path, context, values.span);
+        for limit in ["min", "max"].iter().filter_map(|name| element.attribute(name)) {
+            let is_number = match &limit.value {
+                AttributeValue::Expression { condition } => {
+                    self.type_of_condition(condition, context, limit.span).is_none_or(|member| member.kind == Type::Number)
+                }
+                _ => {
+                    let text = static_value(limit)?;
+                    !text.is_empty() && number_length(text) == text.len()
+                }
+            };
+            if !is_number {
+                self.report("invalid-chart", format!("\"{}\" must be a number.", limit.name), limit.span);
+            }
+        }
+        let Some(list) = list else { return Ok(()) };
+        let of = element.attribute("of");
+        let labels = element.attribute("labels");
+        let Type::Array { of: item } = &list.kind else {
+            // One number alone is for a ring, or a bar.
+            if let Some(attribute) = of.or(labels) {
+                self.report("invalid-chart", format!("\"{}\" needs a list.", attribute.name), attribute.span);
+            } else {
+                self.check_chart_value(Some(&list), None, values.span);
+            }
+            return Ok(());
+        };
+        let inner = Members::from_iter([("item".to_owned(), Member { kind: (**item).clone(), optional: false })]);
+        let find = |text: &str| -> Option<Option<Member>> {
+            let path = parse_path(text)?;
+            Some(resolve_path(&[vec!["item".to_owned()], path].concat(), &inner, self.types))
+        };
+        if let Some(labels) = labels {
+            let text = static_value(labels)?.trim();
+            let problem = match find(text) {
+                None => Some("\"labels\" is where the text is in each thing of the list, as month.".to_owned()),
+                Some(None) => Some(format!("The things of the list have no \"{text}\".")),
+                Some(Some(member)) if member.optional || !is_printable(&member.kind) => Some("A label is a text or a number that is always there.".into()),
+                _ => None,
+            };
+            problem.into_iter().for_each(|problem| self.report("invalid-chart", problem, labels.span));
+        }
+        let Some(of) = of else {
+            self.check_chart_value(required((**item).clone()).as_ref(), None, values.span);
+            return Ok(());
+        };
+        let names: Vec<&str> = static_value(of)?.split_whitespace().collect();
+        if names.is_empty() || names.iter().any(|name| find(name).is_none()) {
+            self.report("invalid-chart", "\"of\" is where the number is in each thing of the list, as amount.", of.span);
+            return Ok(());
+        }
+        if kind == ChartKind::Ring && names.len() > 1 {
+            self.report("invalid-chart", "A ring has one series: each thing of the list is a part of it.", of.span);
+        }
+        if (1..names.len()).any(|index| names[..index].contains(&names[index])) {
+            self.report("invalid-chart", "The same series is twice in \"of\".", of.span);
+        }
+        let found: Vec<Option<Member>> = names.iter().map(|name| find(name).flatten()).collect();
+        for (name, member) in names.iter().zip(&found) {
+            self.check_chart_value(member.as_ref(), Some(name), of.span);
+        }
+        Ok(())
+    }
+
+    fn check_chart_value(&mut self, found: Option<&Member>, name: Option<&str>, span: Option<Span>) {
+        let message = match (name, found) {
+            (_, Some(Member { kind: Type::Number, optional: false })) => return,
+            (Some(name), None) => format!("The things of the list have no \"{name}\"."),
+            (_, Some(Member { kind: Type::Number, .. })) => "Every value of a <chart> must be there: this one can be missing.".into(),
+            (None, Some(Member { kind: Type::Named { .. }, .. })) => "Say with \"of\" which number of each thing is shown, as of=\"amount\".".into(),
+            (_, Some(Member { kind, .. })) => format!("A <chart> shows numbers, and this is {}.", describe(kind)),
+            (None, None) => "A <chart> shows numbers.".into(),
+        };
+        self.report("invalid-chart", message, span);
     }
 
     fn visit_element(&mut self, element: &ElementNode, context: &Context) {
@@ -598,6 +731,8 @@ impl ComponentChecker<'_, '_> {
     }
 
     fn check_handler(&mut self, attribute: &Attribute, context: &Context, source: &str, values: &EventValues) -> Result<(), FormatError> {
+        // It runs later, when what was there may no longer be.
+        let context = &Context { present: Rc::default(), ..context.clone() };
         let Attribute { name, span, .. } = attribute;
         if source.is_empty() {
             self.report("invalid-handler", "The event name is missing.", *span);
@@ -654,6 +789,8 @@ impl ComponentChecker<'_, '_> {
             Lookup::Invalid => None,
         };
         let target = target.as_deref();
+        // A function in the code of some frameworks, where TypeScript does not know what was there.
+        let filling = Context { present: Rc::default(), ..context.clone() };
 
         for attribute in &element.attributes {
             let Some(event) = attribute.name.strip_prefix("on-") else {
@@ -683,7 +820,7 @@ impl ComponentChecker<'_, '_> {
                     self.report("unknown-slot", format!("\"{name}\" has no default slot."), child.span());
                     filled.insert(DEFAULT_SLOT.into());
                 }
-                self.visit(child, context);
+                self.visit(child, &filling);
                 continue;
             };
             let Some(Meaning::Fill(slot)) = self.attempt(meaning_of(fill)) else { continue };
@@ -694,7 +831,7 @@ impl ComponentChecker<'_, '_> {
                 self.report("duplicate-fill", format!("Slot \"{slot}\" is filled twice."), fill.span);
             }
             filled.insert(slot);
-            self.visit_all(&fill.children, context);
+            self.visit_all(&fill.children, &filling);
         }
     }
 
@@ -732,8 +869,28 @@ impl ComponentChecker<'_, '_> {
         if condition.negated { required(Type::Boolean) } else { Some(found) }
     }
 
+    /// Without what a condition around it says that is there: `if="user.phone"` is about `user` too.
+    fn narrowed(&self, path: &[String], found: Member, context: &Context) -> Member {
+        // As far as something that is there goes, all is.
+        let shared = |known: &Vec<String>| known.iter().zip(path).take_while(|(one, other)| one == other).count();
+        let steps = context.present.iter().map(shared).max().unwrap_or(0);
+        if !found.optional || steps == path.len() {
+            return Member { optional: false, ..found };
+        }
+        if steps == 0 {
+            return found;
+        }
+        resolve_path(&path[..steps], &context.scope, self.types)
+            .and_then(|start| {
+                let scope = Members::from_iter([(path[0].clone(), Member { optional: false, ..start })]);
+                let rest: Vec<String> = path[..1].iter().chain(&path[steps..]).cloned().collect();
+                resolve_path(&rest, &scope, self.types)
+            })
+            .unwrap_or(found)
+    }
+
     fn type_of_path(&mut self, path: &[String], context: &Context, span: Option<Span>) -> Option<Member> {
-        let found = resolve_path(path, &context.scope, self.types);
+        let found = resolve_path(path, &context.scope, self.types).map(|found| self.narrowed(path, found, context));
         // An undeclared type was already reported on its prop.
         let is_undeclared = context.scope.get(&path[0]).is_some_and(|start| unknown_type(&start.kind, self.types).is_some());
         if found.is_none() && !is_undeclared {
@@ -843,7 +1000,7 @@ fn find_dynamic(nodes: &[Node]) -> Option<String> {
     nodes.iter().find_map(|node| match node {
         Node::Expression(node) => Some(format!("it contains {{{}}}.", print_condition(&node.condition))),
         Node::Element(element) => {
-            if element.name == "template" || element.name == "slot" || element.name.contains('-') {
+            if element.name == "template" || element.name == "slot" || element.name == "chart" || element.name.contains('-') {
                 return Some(format!("it contains <{}>.", element.name));
             }
             let is_dynamic =

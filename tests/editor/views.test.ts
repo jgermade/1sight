@@ -336,3 +336,20 @@ it('closes a menu with Escape, or with a click out of it, with one option', asyn
   await expect.poll(views).toEqual({ menu: { toggle: 'isMenuOpen' } })
   expect(await file('users/users.html')).toContain('<nav class="nav">Items</nav>')
 })
+
+it('writes a text in what is inserted only if there would be nothing to see', async () => {
+  for (const [name, inside] of [['plain-box', '<div><p><slot></slot></p></div>'], ['two-boxes', '<main></main>']] as const) {
+    await mkdir(join(directory, name))
+    await writeFile(join(directory, name, `${name}.html`), `<template component="${name}">\n  ${inside}\n</template>\n`)
+    await writeFile(join(directory, name, `${name}.css`), 'main {\n  padding: 20px;\n}\n')
+    await writeFile(join(directory, name, `${name}.fixtures.json`), '{ "default": { "props": {} } }\n')
+  }
+  await open('two-boxes')
+  for (const name of ['plain-box', 'app-layout']) {
+    await page.locator('[data-node="0"]').click()
+    await page.locator('.insert').getByRole('button', { name }).click()
+    await expect.poll(() => file('two-boxes/two-boxes.html')).toContain(`<${name}`)
+  }
+  expect(await file('two-boxes/two-boxes.html')).toContain('<plain-box>Plain box</plain-box>')
+  expect(await file('two-boxes/two-boxes.html')).toMatch(/<app-layout [^>]*><\/app-layout>/)
+})
