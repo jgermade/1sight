@@ -44,6 +44,8 @@
   const { withNewProps } = await import('./data')
   const { startOf } = await import('./names')
   const { componentItem, componentItems, layoutItems, pastedItem } = await import('./palette')
+  const ChartPanel = await import('./ChartPanel.html')
+  const { chartItem } = await import('./charts')
   const { fillersOf } = await import('./fillers')
   const { canHold, countChildren, dragged, endDrag, insertedIn, inText, movedPath, place, targetOf } = await import('./place')
   const { useProject } = await import('./project')
@@ -511,7 +513,9 @@
   /** Inserts or moves something, and selects it where it ends up. */
   const put = async (chosen: Dragged, target: Target): Promise<void> => {
     const name = component.value
-    const item = chosen.isComponent && name && source.value && compiled.value ? componentItem(source.value, compiled.value.project, name, chosen.tag) : chosen
+    const at = name && source.value && compiled.value && !chosen.path ? { name, source: source.value, project: compiled.value.project } : undefined
+    const item = !at ? chosen : chosen.isComponent ? componentItem(at.source, at.project, at.name, chosen.tag)
+      : chosen.tag === 'chart' && chosen.html?.includes('values=') === false ? chartItem(at.source, at.project, at.name) : chosen
     const path = item.path ? movedPath(item.path, target) : [...target.parent, target.index]
     if (!name || !path) return
     const done = await apply(name, [...item.before ?? [], item.path
@@ -1091,6 +1095,7 @@
         <button type="button" aria-label="Delete" title="Delete (Delete)" @click="remove()"><AppIcon name="trash" /></button>
       </div>
     </header>
+    <ChartPanel :each="it in dataPlace.value.filter(({ place }) => place.node.name === 'chart')" :key="it.key" :place="it.place" @change="change($event.detail)" />
     <ValuesPanel
       :each="it in selectedValues.value.length > 0 ? inspected.value : []" :key="`${it.key} ${language.value} ${view.value?.current}`"
       :values="selectedValues.value" :language="language.value" @change="setValue($event.detail[0], $event.detail[1])"

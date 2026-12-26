@@ -12,6 +12,9 @@ The format:
   <blockquote> and <code>, all without attributes, and goes in a <div> or alike: <div>{body}</div>.
 - <template if="path"> or <template if="!path">. There is no else. Inside, the path is not optional (except in a list, a handler or a slot).
 - <template each="user of users" key="user.id">. The key is required.
+- <chart kind="area" values="{sales}" of="amount" aria-label="Sales"></chart> draws data: line, area, bars or ring, with "min" and "max" if they
+  do not come from the values. A share is <chart kind="ring" values="{share}" max="100"></chart>. It has no content: its texts are elements next to it.
+  In the CSS it is svg or its class, colored with "color", and has .line, .area, .bar, .ring and .rest inside. Do not compute coordinates in the data.
 - <slot></slot> and <slot name="footer">fallback</slot>, each once and never inside a list.
 - on-click="select(user.id)" emits the event "select". One argument at most: a path, $value (the
   value of a field) or $checked. Inline handlers and styles are not allowed.

@@ -195,6 +195,26 @@ targets runs later: put the condition there.
 - A loop variable that shadows a name in scope is an error. There is no index.
 - `each` and `if` are not combined on one `<template>`; nest them.
 
+## Charts
+
+```html
+<chart class="sales" kind="area" values="{sales}" of="amount" aria-label="Sales by month"></chart>
+```
+
+- `kind` is `line`, `area`, `bars` or `ring`.
+- `values` is a list of numbers, or a list of things with `of`, the path to the number of each one
+  (`amount`, `total.value`). One number alone also works: `kind="ring" values="{share}" max="100"`.
+  No number can be missing.
+- `min` and `max` are a number or a path. Without them they come from the values: a line goes from the least to the
+  most, and an area and bars always count 0. What is out of them is cut. In a ring the whole is the sum, or `max` if it
+  is more, and then the part that is left is drawn too. It has no `min`.
+- It has no content. Its texts, such as the months or a legend, are elements next to it.
+- In the page it is an `<svg>`, so in the CSS it is `svg` or its class, and never `chart`. It takes its color from `color` and any width and
+  height, and without them it is as wide as its place. Its shapes can be styled too: `.line`, `.area`, `.bar`, `.ring` and `.rest`, as in
+  `.sales .line { stroke-width: 3 }` or `.ring:nth-of-type(2) { stroke: orange }`.
+- With an `aria-label` it is an image with that name. Without one it is hidden from who does not see it.
+- The exported code draws it with `chart.ts`, a small file next to the components. There is no library.
+
 ## Slots
 
 - `<slot></slot>` is the default slot and `<slot name="header">…</slot>` a named one.

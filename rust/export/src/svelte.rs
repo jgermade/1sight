@@ -7,7 +7,7 @@ use onesight_core::diagnostics::FormatError;
 use onesight_core::json::quote;
 use onesight_core::model::{
     AttributeText, CompiledProject, ComponentModel, ModelArgument, ModelAttribute, ModelElement, ModelHandler, ModelInstance, ModelLink, ModelNode, ModelValue,
-    ResolvedPath, pascal_case, print_access, print_resolved, print_rich_text, walk_model,
+    ResolvedPath, pascal_case, print_access, print_list, print_resolved, print_rich_text, walk_model,
 };
 use onesight_core::semantics::DEFAULT_SLOT;
 use onesight_core::text::{is_markup_space, run};
@@ -43,6 +43,9 @@ fn print_component(model: &ComponentModel, is_application: bool) -> String {
     let (has_links, is_heard) = if is_application { link_helpers(model) } else { (false, false) };
     if has_links {
         script.push(format!("import {{ {}linkTo }} from '../links.svelte'", if is_heard { "also, " } else { "" }));
+    }
+    if code::has_chart(model) {
+        script.push(code::IMPORT_CHART.into());
     }
     if code::hears_away(model) {
         script.push("import '../away'".into());
@@ -96,8 +99,8 @@ impl Printer<'_> {
             ModelNode::Expression { path, .. } => format!("{{{}}}", print_access(path)),
             ModelNode::Rich { path, .. } => format!("{{@html {}}}", print_rich_text(path)),
             ModelNode::If { condition, children, .. } => self.block(&format!("{{#if {}}}", print_resolved(condition)), children, "{/if}", indent),
-            ModelNode::Each { variable, list, key, children, .. } => {
-                let open = format!("{{#each {} as {variable} ({})}}", print_access(list), print_access(key));
+            ModelNode::Each { variable, list, key, children, chart, .. } => {
+                let open = format!("{{#each {} as {variable} ({})}}", print_list(list, chart.as_deref()).0, print_access(key));
                 self.block(&open, children, "{/each}", indent)
             }
             ModelNode::Slot { slot, children, .. } => {
@@ -246,7 +249,10 @@ fn names_in(instance: &ModelInstance) -> HashSet<&str> {
             let ResolvedPath { path, .. } = match node {
                 ModelNode::Expression { path, .. } | ModelNode::Rich { path, .. } => path,
                 ModelNode::If { condition, .. } => &condition.path,
-                ModelNode::Each { list, .. } => list,
+                ModelNode::Each { list, chart, .. } => {
+                    names.extend(chart.iter().flat_map(|chart| chart.paths()).map(|path| path.path[0].as_str()));
+                    list
+                }
                 ModelNode::Slot { slot, .. } => {
                     names.insert(slot_prop(slot));
                     return;

@@ -7,7 +7,7 @@ use onesight_core::css::{scope_css, selectors_matching};
 use onesight_core::diagnostics::FormatError;
 use onesight_core::model::{
     AttributeText, CompiledProject, ComponentModel, ModelArgument, ModelAttribute, ModelElement, ModelHandler, ModelInstance, ModelLink, ModelNode, ModelValue,
-    ResolvedPath, pascal_case, print_access, print_resolved, print_rich_text,
+    ResolvedPath, pascal_case, print_access, print_list, print_resolved, print_rich_text,
 };
 use onesight_core::rich_text::RichKind;
 use onesight_core::semantics::DEFAULT_SLOT;
@@ -41,6 +41,7 @@ pub fn export(project: &CompiledProject) -> Result<ExportResult, FormatError> {
     let mut result = ExportResult::default();
     result.files.insert("tokens.css".into(), project.tokens.clone());
     code::add_away(&mut result, project);
+    code::add_chart(&mut result, project);
     let all_elements = project.components.values().flat_map(|model| elements(&model.root));
     let dom_events: HashSet<&str> = all_elements.flat_map(|element| element.handlers.iter().map(|handler| handler.on.as_str())).collect();
     for (name, model) in &project.components {
@@ -81,6 +82,7 @@ fn print_component(model: &ComponentModel, printer: &mut Printer) -> Result<Stri
     let imports = instances.iter().map(|name| format!("  const {} = await import('../{name}/{name}.html')\n", pascal_case(name)));
     let imports: String = imports.collect();
     let imports = if code::hears_away(model) { format!("  await import('../away')\n{imports}") } else { imports };
+    let imports = if code::has_chart(model) { format!("  const {{ drawChart }} = await import('../chart')\n{imports}") } else { imports };
     let signature = if props.is_empty() { ":setup".into() } else { format!(":setup=\"{{ {} }}\"", props.join(", ")) };
     let css = scope_css(&model.css, &model.name, &model.rich)?;
     let mut parts = vec![
@@ -147,7 +149,9 @@ impl Printer<'_> {
                 let both = condition.map_or(own.clone(), |condition| format!("{condition} && {own}"));
                 self.children(children, indent, Around { condition: Some(&both), parent })
             }
-            ModelNode::Each { variable, list, key, children, .. } => self.each((variable, list, key), children, indent, around),
+            ModelNode::Each { variable, list, key, children, chart, .. } => {
+                self.each((variable, print_list(list, chart.as_deref()).0, key), children, indent, around)
+            }
             ModelNode::Slot { slot, children, .. } => {
                 let name = if slot == DEFAULT_SLOT { "slot".into() } else { format!("slot.{}", kebab_case(slot)) };
                 let (tag, mut attributes) = self.tag(name, children, parent);
@@ -159,8 +163,7 @@ impl Printer<'_> {
         }
     }
 
-    fn each(&mut self, (variable, list, key): (&str, &ResolvedPath, &ResolvedPath), children: &[ModelNode], indent: usize, around: Around) -> String {
-        let list = print_access(list);
+    fn each(&mut self, (variable, list, key): (&str, String, &ResolvedPath), children: &[ModelNode], indent: usize, around: Around) -> String {
         let list = around.condition.map_or(list.clone(), |condition| format!("{condition} ? {list} : []"));
         if children.iter().all(|child| matches!(child, ModelNode::Text { .. } | ModelNode::Expression { .. })) {
             let parts = children.iter().map(|child| match child {

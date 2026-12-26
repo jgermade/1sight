@@ -7,7 +7,7 @@ use onesight_core::diagnostics::FormatError;
 use onesight_core::json::quote;
 use onesight_core::model::{
     AttributeText, CompiledProject, ComponentModel, ModelArgument, ModelAttribute, ModelElement, ModelHandler, ModelInstance, ModelLink, ModelNode, ModelValue,
-    pascal_case, print_access, print_resolved, print_rich_text,
+    pascal_case, print_access, print_list, print_resolved, print_rich_text,
 };
 use onesight_core::semantics::DEFAULT_SLOT;
 use onesight_core::text::run;
@@ -66,6 +66,9 @@ fn print_component(model: &ComponentModel, printer: &mut Printer) -> String {
     let (has_links, is_heard) = if printer.is_application { link_helpers(model) } else { (false, false) };
     if has_links {
         imports.push(format!("import {{ {}useLinks }} from '../links'", if is_heard { "also, " } else { "" }));
+    }
+    if code::has_chart(model) {
+        imports.push(code::IMPORT_CHART.into());
     }
     if code::hears_away(model) {
         imports.push("import { hears } from '../hears'".into());
@@ -140,11 +143,12 @@ impl Printer<'_> {
                 let content = wrap(self.value(children, indent + 1, inline, None), indent);
                 format!("{} ? {content} : null", print_resolved(condition))
             }
-            ModelNode::Each { variable, list, key, children, .. } => {
-                let missing = if list.optional.last() == Some(&true) { "?." } else { "." };
+            ModelNode::Each { variable, list, key, children, chart, .. } => {
+                let (list, is_optional) = print_list(list, chart.as_deref());
+                let missing = if is_optional { "?." } else { "." };
                 let key = format!("key={{{}}}", print_access(key));
                 let content = wrap(self.value(children, indent + 1, inline, Some(key)), indent);
-                format!("{}{missing}map(({variable}) => {content})", print_access(list))
+                format!("{}{missing}map(({variable}) => {content})", list)
             }
             ModelNode::Slot { slot, children, .. } if children.is_empty() => slot_prop(slot).into(),
             ModelNode::Slot { slot, children, .. } => {

@@ -30,7 +30,11 @@ pub fn check_css(css: &str) -> Result<(), FormatError> {
     let mut problem = Ok(());
     walk_rules(&sheet.root.nodes, &mut |selector| {
         if problem.is_ok() {
-            problem = parse_selectors(selector).map(drop);
+            problem = parse_selectors(selector).and_then(|selectors| {
+                let is_chart = |part: &Part| part.kind == PartKind::Tag && part.name == "chart";
+                let has_chart = selectors.iter().flatten().any(is_chart);
+                if has_chart { Err("A <chart> is an <svg> in the page: give it a class, or write \"svg\".".into()) } else { Ok(()) }
+            });
         }
     });
     problem.map_err(invalid_css)

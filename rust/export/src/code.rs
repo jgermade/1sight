@@ -27,8 +27,24 @@ pub fn shared_files(project: &CompiledProject) -> ExportResult {
     let files = [("types.ts".to_owned(), project.types.clone()), ("tokens.css".to_owned(), project.tokens.clone())];
     let mut result = ExportResult { files: files.into(), warnings: Vec::new() };
     add_away(&mut result, project);
+    add_chart(&mut result, project);
     result
 }
+
+/// What draws the charts, if there is any.
+pub fn add_chart(result: &mut ExportResult, project: &CompiledProject) {
+    if project.components.values().any(has_chart) {
+        result.files.insert("chart.ts".into(), include_str!("chart.ts").into());
+    }
+}
+
+pub fn has_chart(model: &ComponentModel) -> bool {
+    let mut found = false;
+    walk_model(std::slice::from_ref(&model.root), &mut |node| found |= matches!(node, ModelNode::Each { chart: Some(_), .. }));
+    found
+}
+
+pub const IMPORT_CHART: &str = "import { drawChart } from '../chart'";
 
 /// What tells `escape` and `outside`, if something hears them.
 pub fn add_away(result: &mut ExportResult, project: &CompiledProject) {

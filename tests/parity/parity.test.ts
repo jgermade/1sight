@@ -213,6 +213,7 @@ it('tells an element what happens out of it, only if it is seen', async () => {
 it('has one way of telling it', async () => {
   const read = (path: string): string => readFileSync(join(root, path), 'utf8')
   expect(read('packages/render/src/away.ts')).toBe(read('rust/export/src/away.ts'))
+  expect(read('packages/render/src/chart.ts')).toBe(read('rust/export/src/chart.ts'))
 })
 
 describe('the comparison itself', () => {

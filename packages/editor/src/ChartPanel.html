@@ -1,0 +1,50 @@
+<!-- What a chart shows, and how it is drawn. -->
+<script :setup="{ place }: { place: Place }" lang="ts">
+  import type { NodePath, Operation } from '@onesight/core'
+  import type { Place } from './data'
+
+  const AppIcon = await import('./AppIcon.html')
+  const ValueField = await import('./ValueField.html')
+  const { getAttribute } = await import('@onesight/core')
+  const { chartKey, chartSources } = await import('./charts')
+
+  const KINDS = [
+    { name: 'line', label: 'Line', icon: 'chartLine' }, { name: 'area', label: 'Area', icon: 'chart' },
+    { name: 'bars', label: 'Bars', icon: 'chartBars' }, { name: 'ring', label: 'Ring', icon: 'chartRing' },
+  ] as const
+  $: node = $raw(place.node)
+  const written = ({ node }: Place, name: string): string => {
+    const value = getAttribute(node, name)?.value
+    return value?.kind === 'static' ? value.value : value?.kind === 'expression' ? `{${value.condition.path.join('.')}}` : ''
+  }
+  $: kind = written(place, 'kind')
+  $: now = chartKey(node)
+  /** One number alone is for a ring. */
+  $: sources = $raw(chartSources(place).filter(({ isList, key }) => isList || kind === 'ring' || key === now))
+
+  const set = (changes: Readonly<Record<string, string | null>>): void => {
+    const path: NodePath = place.path
+    const ops = Object.entries(changes).filter(([name, value]) => value !== null || getAttribute(node, name) !== undefined)
+      .map(([name, value]): Operation => ({ op: 'setAttr', node: path, name, value }))
+    if (ops.length > 0) $emit('change', ops)
+  }
+  const choose = (key: string): void => {
+    const source = sources.find((one) => one.key === key)
+    if (source) set({ values: `{${source.values}}`, of: source.of ?? null })
+  }
+</script>
+
+<section class="group" aria-label="Chart">
+  <h3>Chart</h3>
+  <div class="value"><span class="label">Kind</span><div class="choices chart-kinds" role="group" aria-label="Kind of chart">
+    <button :each="one in KINDS" :key="one.name" type="button" :title="one.label" :aria-label="one.label" :aria-pressed="kind === one.name" @click="set({ kind: one.name, ...(one.name === 'ring' && { min: null }) })"><AppIcon :name="one.icon" /></button>
+  </div></div>
+  <label class="value"><span>Shows</span>
+    <select :value="now" @change="choose($event.target.value)">
+      <option :each="source in sources" :key="source.key" :value="source.key">{{ source.label }}</option>
+    </select>
+  </label>
+  <ValueField :if="kind !== 'ring'" label="From" :now="written(place, 'min')" :placeholder="kind === 'line' ? 'the least' : '0'" @commit="set({ min: $event.detail.trim() || null })" />
+  <ValueField :label="kind === 'ring' ? 'Of a total of' : 'To'" :now="written(place, 'max')" :placeholder="kind === 'ring' ? 'the sum' : 'the most'" @commit="set({ max: $event.detail.trim() || null })" />
+  <ValueField label="Name" :now="written(place, 'aria-label')" placeholder="For who does not see it" @commit="set({ 'aria-label': $event.detail.trim() || null })" />
+</section>

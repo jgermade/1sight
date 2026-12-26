@@ -1,8 +1,9 @@
 import type {
   CompiledProject, ComponentModel, DataPath, ModelArgument, ModelElement, ModelHandler, ModelInstance, ModelLink, ModelNode,
-  NodePath, ResolvedCondition, ResolvedPath,
+  ModelChart, ModelValue, NodePath, ResolvedCondition, ResolvedPath,
 } from '@onesight/core'
 import { watchAway } from './away.js'
+import { drawChart } from './chart.js'
 import { compileStatic, scopeAttribute, scopeCss, scopeValue } from '@onesight/core'
 
 export { watchAway }
@@ -125,7 +126,8 @@ class Renderer {
       case 'if':
         return test(node.condition, frame.scope) ? this.nodes(node.children, frame, namespace) : []
       case 'each': {
-        const list = (read(node.list, frame.scope) ?? []) as readonly unknown[]
+        const value = read(node.list, frame.scope) ?? []
+        const list = node.chart ? shapesOf(node.chart, value, frame.scope) : value as readonly unknown[]
         const path = placeIn(node.list.path, frame.items)
         const place = placeOf(node.list, frame.places)
         return list.flatMap((item, index) => {
@@ -237,6 +239,13 @@ function placeOf({ path: [first, ...rest] }: ResolvedPath, places: Frame['places
 function read({ path }: ResolvedPath, scope: Scope): unknown {
   const [first, ...rest] = path
   return rest.reduce<unknown>((value, name) => (value as Record<string, unknown> | null | undefined)?.[name], scope.get(first))
+}
+
+function shapesOf({ part, of, min, max }: ModelChart, value: unknown, scope: Scope): readonly unknown[] {
+  const list = Array.isArray(value) ? value : [value]
+  const limit = (given: ModelValue<unknown> | undefined): number | undefined =>
+    (given && (given.kind === 'static' ? given.value : evaluate(given.condition, scope)) as number | undefined) ?? undefined
+  return drawChart(part, of ? list.map((item) => read(of, new Map([['item', item]])) as number) : list, limit(min), limit(max))
 }
 
 function test(condition: ResolvedCondition, scope: Scope): boolean {

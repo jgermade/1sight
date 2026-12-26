@@ -23,7 +23,7 @@
   const FLAGS = new Set(['open', 'disabled', 'checked', 'hidden', 'required'])
   $: hasTexts = place.source.content !== undefined
   const linesOf = ({ node }: Place): Line[] => {
-    const text = node.name.includes('-') || node.children.length === 0 && ['img', 'input'].includes(node.name) ? undefined : textOf(node)
+    const text = node.name.includes('-') || node.name === 'chart' || node.children.length === 0 && ['img', 'input'].includes(node.name) ? undefined : textOf(node)
     const isEmpty = node.children.length === 0 && tags.length > 0
     const lines: Line[] = text !== undefined || isEmpty ? [{ id: 'text', use: 'text', label: 'Text', now: /^\s*\{[^}]+\}\s*$/.test(text ?? '') ? text!.trim().slice(1, -1) : '' }] : []
     if (text !== undefined && text !== '' && !lines[0]!.now) lines.push({ id: 'more', use: 'more', label: 'And more', now: '' })

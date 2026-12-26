@@ -32,7 +32,9 @@ export function ownSelector(node: Node & { type: 'element' }, root: Node | undef
   const own = classesOf(node)[0]
   if (own) return `.${own}`
   const rootClass = classesOf(root)[0]
-  return node === root || !rootClass ? node.name : `.${rootClass} ${node.name}`
+  // It is one in the page.
+  const tag = node.name === 'chart' ? 'svg' : node.name
+  return node === root || !rootClass ? tag : `.${rootClass} ${tag}`
 }
 
 /** How strong a selector is. Close enough for the selectors of one component. */

@@ -5,7 +5,7 @@ use onesight_core::css::{extend_to_rich_text, selectors_matching};
 use onesight_core::diagnostics::FormatError;
 use onesight_core::model::{
     AttributeText, CompiledProject, ComponentModel, ModelArgument, ModelAttribute, ModelElement, ModelHandler, ModelInstance, ModelLink, ModelNode, ModelValue,
-    may_be_empty, pascal_case, print_access, print_resolved,
+    may_be_empty, pascal_case, print_access, print_list, print_resolved,
 };
 use onesight_core::semantics::DEFAULT_SLOT;
 use onesight_core::types::{Literal, Type};
@@ -41,6 +41,9 @@ fn print_component(model: &ComponentModel, is_application: bool, has_marks: bool
     script.extend(instances.iter().map(|name| format!("import {} from '../{name}/{name}.vue'", pascal_case(name))));
     if is_application && code::elements(&model.root).iter().any(|element| element.link.is_some()) {
         script.push("import { linkTo } from '../links'".into());
+    }
+    if code::has_chart(model) {
+        script.push(code::IMPORT_CHART.into());
     }
     if code::hears_away(model) {
         script.push("import '../away'".into());
@@ -97,8 +100,8 @@ impl Printer<'_> {
             ModelNode::Expression { path, .. } => format!("{{{{ {} }}}}", print_access(path)),
             ModelNode::Rich { .. } => unreachable!("{RICH_IS_OF_ITS_ELEMENT}"),
             ModelNode::If { condition, children, .. } => self.directive(&[format!("v-if=\"{}\"", print_resolved(condition))], children, indent, inline),
-            ModelNode::Each { variable, list, key, children, .. } => {
-                let directives = [format!("v-for=\"{variable} in {}\"", print_access(list)), format!(":key=\"{}\"", print_access(key))];
+            ModelNode::Each { variable, list, key, children, chart, .. } => {
+                let directives = [format!("v-for=\"{variable} in {}\"", print_list(list, chart.as_deref()).0), format!(":key=\"{}\"", print_access(key))];
                 self.directive(&directives, children, indent, inline)
             }
             ModelNode::Slot { slot, children, .. } => {

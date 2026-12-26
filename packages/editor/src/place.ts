@@ -64,7 +64,7 @@ export function chooseEffect(event: DragEvent): void {
   if (event.dataTransfer) event.dataTransfer.dropEffect = isCopy ? 'copy' : 'move'
 }
 
-const CLOSED = new Set(['textarea', 'select', 'iframe'])
+const CLOSED = new Set(['textarea', 'select', 'iframe', 'chart'])
 /** Elements that hold text and not blocks, as HTML defines them. */
 const PHRASING = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'button', 'a', 'label', 'span', 'small', 'strong', 'em'])
 const BLOCKS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'div', 'section', 'article', 'header', 'footer', 'main', 'nav', 'ul', 'ol', 'table', 'form'])

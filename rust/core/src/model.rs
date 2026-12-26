@@ -7,11 +7,11 @@ use serde::{Serialize, Serializer};
 
 use crate::ast::{AttributeValue, ElementNode, Node};
 use crate::diagnostics::FormatError;
-use crate::expression::{Condition, EventArgument, Path, parse_handler, print_path};
+use crate::expression::{Condition, EventArgument, Path, parse_handler, parse_path, print_path};
 use crate::parser::parse;
 use crate::project::ProjectSource;
 use crate::rich_text::RichKind;
-use crate::semantics::{DEFAULT_SLOT, Meaning, meaning_of, static_value};
+use crate::semantics::{CHART_ATTRIBUTES, ChartKind, DEFAULT_SLOT, Meaning, meaning_of, static_value};
 use crate::text::{self, encode_uri_component, is_blank, is_markup_space};
 use crate::tree::{NodePath, is_space};
 use crate::types::{Literal, Member, Members, Prop, Type, TypeTable, print_type, resolve_path};
@@ -174,12 +174,29 @@ pub enum ModelNode {
         list: ResolvedPath,
         key: ResolvedPath,
         children: Vec<ModelNode>,
+        /// With it, the list is not the one of the path, but the shapes that draw it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        chart: Option<Box<ModelChart>>,
     },
     Slot {
         at: NodePath,
         slot: String,
         children: Vec<ModelNode>,
     },
+}
+
+/// What `drawChart` of `chart.ts` needs, with the path of the list.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ModelChart {
+    /// `edge` is the line of an area.
+    pub part: &'static str,
+    /// Where the number is in each `item`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub of: Option<ResolvedPath>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min: Option<ModelValue<Literal>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max: Option<ModelValue<Literal>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -386,8 +403,9 @@ impl Builder<'_> {
                 let mut inner = scope.clone();
                 inner.insert(each.variable.clone(), Member { kind: (**of).clone(), optional: false });
                 let (key, children) = (self.path(&key, &inner)?, children(&inner)?);
-                ModelNode::Each { at, variable: each.variable, list, key, children }
+                ModelNode::Each { at, variable: each.variable, list, key, children, chart: None }
             }
+            Meaning::Chart(kind) => ModelNode::Element(self.chart(node, kind, at, scope)?),
             Meaning::Slot(slot) => {
                 let children = children(scope)?;
                 ModelNode::Slot { at, slot, children }
@@ -426,6 +444,85 @@ impl Builder<'_> {
             }
         }
         Ok(ModelElement { at, name: node.name.clone(), attributes, handlers: self.handlers(node, scope)?, children, link })
+    }
+
+    /// An `<svg>` with a list of shapes. It has a look of its own, which any rule of the component changes.
+    fn chart(&self, node: &ElementNode, kind: ChartKind, at: NodePath, scope: &Members) -> Result<ModelElement, FormatError> {
+        let own = ElementNode {
+            name: "svg".into(),
+            attributes: node.attributes.iter().filter(|attribute| !CHART_ATTRIBUTES.contains(&attribute.name.as_str())).cloned().collect(),
+            children: Vec::new(),
+            ..node.clone()
+        };
+        let mut svg = self.element(&own, at, scope, false)?;
+        let fixed = |name: &str, value: &str| ModelAttribute { name: name.into(), value: ModelValue::Static { value: AttributeText::Text(value.into()) } };
+        // Without a name it says nothing to who does not see it, so it is as if it were not there.
+        let is_named = ["aria-label", "aria-labelledby"].iter().any(|name| node.attribute(name).is_some());
+        let of_svg = [
+            ("viewBox", if kind == ChartKind::Ring { "0 0 100 100" } else { "0 0 300 100" }),
+            ("preserveAspectRatio", if kind == ChartKind::Ring { "xMidYMid" } else { "none" }),
+            ("overflow", "visible"),
+            if is_named { ("role", "img") } else { ("aria-hidden", "true") },
+        ];
+        let missing = of_svg.iter().filter(|(name, _)| node.attribute(name).is_none()).map(|(name, value)| fixed(name, value));
+        svg.attributes.extend(missing.collect::<Vec<_>>());
+
+        let values = node.attribute("values").ok_or_else(|| broken("no values"))?;
+        let AttributeValue::Expression { condition } = &values.value else { return Err(broken("no values")) };
+        let list = self.path(&condition.path, scope)?;
+        let of = node.attribute("of").map(|of| -> Result<ResolvedPath, FormatError> {
+            let Type::Array { of: item } = &list.kind else { return Err(broken("not a list")) };
+            let path = parse_path(static_value(of)?).ok_or_else(|| broken("not a path"))?;
+            let inner = Members::from_iter([("item".to_owned(), Member { kind: (**item).clone(), optional: false })]);
+            self.path(&[vec!["item".into()], path].concat(), &inner)
+        });
+        let of = of.transpose()?;
+        let limit = |name: &str| -> Result<Option<ModelValue<Literal>>, FormatError> {
+            let Some(attribute) = node.attribute(name) else { return Ok(None) };
+            Ok(Some(match &attribute.value {
+                AttributeValue::Expression { condition } => ModelValue::Expression { condition: self.condition(condition, scope)? },
+                _ => ModelValue::Static { value: literal_of(&Type::Number, static_value(attribute)?) },
+            }))
+        };
+        let (min, max) = (limit("min")?, limit("max")?);
+
+        // No name of the format has an underscore.
+        let variable = if scope.contains_key("shape") { "shape_" } else { "shape" };
+        let shape = |name: &str, kind: Type| ResolvedPath { path: vec![variable.into(), name.into()], optional: vec![false, false], kind };
+        let draw = |part: &'static str, class: &str, look: &[(&str, &str)]| {
+            let mut attributes = vec![fixed("class", class)];
+            let mut add = |name: &str, path: ResolvedPath| {
+                attributes.push(ModelAttribute { name: name.into(), value: ModelValue::Expression { condition: ResolvedCondition { path, negated: false } } });
+            };
+            add("d", shape("d", Type::String));
+            if part == "ring" {
+                add("stroke-opacity", shape("opacity", Type::Number));
+            }
+            attributes.extend(look.iter().map(|(name, value)| fixed(name, value)));
+            ModelNode::Each {
+                at: NodePath::new(),
+                variable: variable.into(),
+                list: list.clone(),
+                key: shape("id", Type::Number),
+                children: vec![drawn("path", attributes)],
+                chart: Some(Box::new(ModelChart { part, of: of.clone(), min: min.clone(), max: max.clone() })),
+            }
+        };
+        const LINE: [(&str, &str); 5] =
+            [("fill", "none"), ("stroke", "currentColor"), ("stroke-width", "2"), ("stroke-linejoin", "round"), ("vector-effect", "non-scaling-stroke")];
+        const RING: [(&str, &str); 3] = [("fill", "none"), ("stroke", "currentColor"), ("stroke-width", "12")];
+        svg.children = match kind {
+            ChartKind::Line => vec![draw("line", "line", &LINE)],
+            ChartKind::Area => vec![draw("area", "area", &[("fill", "currentColor"), ("fill-opacity", "0.15")]), draw("edge", "line", &LINE)],
+            ChartKind::Bars => vec![draw("bars", "bar", &[("fill", "currentColor")])],
+            ChartKind::Ring => {
+                let place = [("class", "rest"), ("cx", "50"), ("cy", "50"), ("r", "44"), ("stroke-opacity", "0.12")];
+                let rest = drawn("circle", place.iter().chain(&RING).map(|(name, value)| fixed(name, value)).collect());
+                // Only a whole that is said can have something left.
+                max.is_some().then_some(rest).into_iter().chain([draw("ring", "ring", &RING)]).collect()
+            }
+        };
+        Ok(svg)
     }
 
     fn link(&self, node: &ElementNode, scope: &Members) -> Result<Option<ModelLink>, FormatError> {
@@ -548,6 +645,10 @@ impl Builder<'_> {
     }
 }
 
+fn drawn(name: &str, attributes: Vec<ModelAttribute>) -> ModelNode {
+    ModelNode::Element(ModelElement { at: NodePath::new(), name: name.into(), attributes, handlers: Vec::new(), children: Vec::new(), link: None })
+}
+
 /// Validation finds these before, so only static HTML that nobody checked has them.
 fn broken(what: &str) -> FormatError {
     FormatError::new("invalid-model", format!("This has no model: {what}."), None)
@@ -584,6 +685,37 @@ pub fn print_access(ResolvedPath { path, optional, .. }: &ResolvedPath) -> Strin
         result.push_str(name);
     }
     result
+}
+
+/// The list of an `each` as JavaScript, and whether it may be missing.
+pub fn print_list(list: &ResolvedPath, chart: Option<&ModelChart>) -> (String, bool) {
+    let (path, is_optional) = (print_access(list), list.optional.last() == Some(&true));
+    let Some(ModelChart { part, of, min, max }) = chart else { return (path, is_optional) };
+    let values = match (of, &list.kind) {
+        (Some(of), _) => format!("{path}{}map((item) => {})", if is_optional { "?." } else { "." }, print_access(of)),
+        (None, Type::Array { .. }) => path,
+        (None, _) => format!("[{path}]"),
+    };
+    let mut code = format!("drawChart('{part}', {values}");
+    let limits = [min, max].map(|limit| match limit {
+        None => "undefined".to_owned(),
+        Some(ModelValue::Expression { condition }) => print_resolved(condition),
+        Some(ModelValue::Static { value: Literal::Number(number) }) => crate::json::print_number(*number),
+        Some(ModelValue::Static { .. }) => "undefined".to_owned(),
+    });
+    let used = if max.is_some() { 2 } else { usize::from(min.is_some()) };
+    limits[..used].iter().for_each(|limit| code += &format!(", {limit}"));
+    (code + ")", false)
+}
+
+impl ModelChart {
+    /// The paths that it uses, apart from the one of the list.
+    pub fn paths(&self) -> impl Iterator<Item = &ResolvedPath> {
+        [&self.min, &self.max].into_iter().flatten().filter_map(|limit| match limit {
+            ModelValue::Expression { condition } => Some(&condition.path),
+            ModelValue::Static { .. } => None,
+        })
+    }
 }
 
 pub fn print_resolved(condition: &ResolvedCondition) -> String {

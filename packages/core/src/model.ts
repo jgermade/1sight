@@ -78,6 +78,14 @@ export interface ModelInstance {
   readonly fills: readonly ModelFill[]
 }
 
+export interface ModelChart {
+  readonly part: 'line' | 'area' | 'edge' | 'bars' | 'ring'
+  /** Where the number is in each `item`. */
+  readonly of?: ResolvedPath
+  readonly min?: ModelValue<Literal>
+  readonly max?: ModelValue<Literal>
+}
+
 /**
  * `at` is the node of the document that a node of the model comes from. It is empty for
  * what operations cannot address: spaces between nodes, and static HTML.
@@ -97,6 +105,8 @@ export type ModelNode =
       readonly list: ResolvedPath
       readonly key: ResolvedPath
       readonly children: readonly ModelNode[]
+      /** With it, the list is the shapes that draw the one of the path. */
+      readonly chart?: ModelChart
     }
   | { readonly kind: 'slot'; readonly at: NodePath; readonly slot: string; readonly children: readonly ModelNode[] }
 

@@ -8,12 +8,12 @@ use crate::ast::{Attribute, AttributeValue, ElementNode, Node, Span};
 use crate::content::{ProjectContent, has_content, resolve_content};
 use crate::css::check_css;
 use crate::diagnostics::{Diagnostic, FormatError};
-use crate::expression::{Condition, EventArgument, parse_handler, print_condition, print_path};
+use crate::expression::{Condition, EventArgument, parse_handler, parse_path, print_condition, print_path};
 use crate::operations::is_view;
 use crate::parser::parse;
 use crate::project::{ComponentSource, ProjectSource};
 use crate::rich_text::{BLOCK_HOLDERS, RichKind, rich_text_problem};
-use crate::semantics::{DEFAULT_SLOT, Meaning, meaning_of, static_value};
+use crate::semantics::{CHART_ATTRIBUTES, ChartKind, DEFAULT_SLOT, Meaning, meaning_of, static_value};
 use crate::types::{
     Member, Members, Prop, Type, TypeTable, is_assignable, matches_type, number_length, parse_props, parse_types, print_type, resolve_path, unknown_type,
 };
@@ -494,9 +494,84 @@ impl ComponentChecker<'_, '_> {
                 self.signature.slots.insert(slot);
                 self.visit_all(&element.children, context);
             }
+            Meaning::Chart(kind) => {
+                let result = self.visit_chart(element, kind, context);
+                self.attempt(result);
+            }
             Meaning::Instance => self.visit_instance(element, context),
             Meaning::Element => self.visit_element(element, context),
         }
+    }
+
+    /// `<chart kind="area" values="{sales}" of="amount" max="100">`.
+    fn visit_chart(&mut self, element: &ElementNode, kind: ChartKind, context: &Context) -> Result<(), FormatError> {
+        for attribute in element.attributes.iter().filter(|attribute| !CHART_ATTRIBUTES.contains(&attribute.name.as_str())) {
+            let result = self.check_attribute(element, attribute, context);
+            self.attempt(result);
+        }
+        if let Some(node) = element.children.iter().find(|node| !node.is_blank()) {
+            self.report("invalid-chart", "A <chart> has no content: its texts go next to it.", node.span().or(element.span));
+        }
+        let mut fail = |message: String, span: Option<Span>| self.report("invalid-chart", message, span.or(element.span));
+        if kind == ChartKind::Ring
+            && let Some(min) = element.attribute("min")
+        {
+            fail("A ring always starts at 0, so it has no \"min\".".into(), min.span);
+        }
+        let Some(values) = element.attribute("values") else {
+            fail("A <chart> needs its \"values\", as {sales}.".into(), None);
+            return Ok(());
+        };
+        let AttributeValue::Expression { condition: Condition { negated: false, path } } = &values.value else {
+            fail("The \"values\" of a <chart> are a list of the data, as {sales}.".into(), values.span);
+            return Ok(());
+        };
+        let list = self.type_of_path(path, context, values.span);
+        for limit in ["min", "max"].iter().filter_map(|name| element.attribute(name)) {
+            let is_number = match &limit.value {
+                AttributeValue::Expression { condition } => {
+                    self.type_of_condition(condition, context, limit.span).is_none_or(|member| member.kind == Type::Number)
+                }
+                _ => {
+                    let text = static_value(limit)?;
+                    !text.is_empty() && number_length(text) == text.len()
+                }
+            };
+            if !is_number {
+                self.report("invalid-chart", format!("\"{}\" must be a number.", limit.name), limit.span);
+            }
+        }
+        let Some(list) = list else { return Ok(()) };
+        let of = element.attribute("of");
+        let (found, span) = match (&list.kind, of) {
+            (Type::Array { of: item }, Some(of)) => {
+                let Some(path) = parse_path(static_value(of)?) else {
+                    self.report("invalid-chart", "\"of\" is where the number is in each thing of the list, as amount.", of.span);
+                    return Ok(());
+                };
+                let inner = Members::from_iter([("item".to_owned(), Member { kind: (**item).clone(), optional: false })]);
+                let steps = [vec!["item".to_owned()], path].concat();
+                (resolve_path(&steps, &inner, self.types), of.span)
+            }
+            (Type::Array { of: item }, None) => (required((**item).clone()), values.span),
+            // One number alone is for a ring, or a bar.
+            (_, None) => (Some(list), values.span),
+            (_, Some(of)) => {
+                self.report("invalid-chart", "\"of\" needs a list.", of.span);
+                return Ok(());
+            }
+        };
+        if !matches!(&found, Some(Member { kind: Type::Number, optional: false })) {
+            let message = match (of, &found) {
+                (Some(of), None) => format!("The things of the list have no \"{}\".", static_value(of)?),
+                (_, Some(Member { kind: Type::Number, .. })) => "Every value of a <chart> must be there: this one can be missing.".into(),
+                (None, Some(Member { kind: Type::Named { .. }, .. })) => "Say with \"of\" which number of each thing is shown, as of=\"amount\".".into(),
+                (_, Some(Member { kind, .. })) => format!("A <chart> shows numbers, and this is {}.", describe(kind)),
+                (None, None) => "A <chart> shows numbers.".into(),
+            };
+            self.report("invalid-chart", message, span);
+        }
+        Ok(())
     }
 
     fn visit_element(&mut self, element: &ElementNode, context: &Context) {
@@ -873,7 +948,7 @@ fn find_dynamic(nodes: &[Node]) -> Option<String> {
     nodes.iter().find_map(|node| match node {
         Node::Expression(node) => Some(format!("it contains {{{}}}.", print_condition(&node.condition))),
         Node::Element(element) => {
-            if element.name == "template" || element.name == "slot" || element.name.contains('-') {
+            if element.name == "template" || element.name == "slot" || element.name == "chart" || element.name.contains('-') {
                 return Some(format!("it contains <{}>.", element.name));
             }
             let is_dynamic =

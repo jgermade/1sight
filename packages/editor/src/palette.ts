@@ -31,6 +31,8 @@ export const ELEMENTS: readonly PaletteItem[] = [
   { label: 'Choices', tag: 'select', html: '<select>\n  <option>One</option>\n  <option>Two</option>\n</select>' },
   { label: 'Break', tag: 'br', html: '<br>' },
   { label: 'Image', tag: 'img', html: `<img src="${IMAGE}" alt="">` },
+  // `chartItem` says what it shows.
+  { label: 'Chart', tag: 'chart', html: '<chart kind="area"></chart>' },
   { label: 'Slot', tag: 'slot', html: '<slot></slot>' },
 ]
 

@@ -300,6 +300,9 @@ Each icon shows what the element has now. Pointing at an option previews it and 
 it; the colors and shadows offered are the custom properties of the project and the site.
 "Only this one" gives the element a class of its own when its rule is shared.
 
+"Chart" in "Insert" draws the first list of numbers that the component has, or takes one as an example. Its panel has the kind, which data it
+shows, from where to where, and its name.
+
 A double click on an image, or "Change image" in the same bar, shows the images of the site
 (it needs `public` in `onesight.json`). `photo-sm.webp` and `photo-lg.webp` are one image with two
 sizes: choosing it writes `src`, `srcset`, `width` and `height`, in the component or in the data

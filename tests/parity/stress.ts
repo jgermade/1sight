@@ -7,6 +7,8 @@ export interface Writer { id: string; bio: RichText }
 export interface XBox { id: string }
 export interface XPart { id: string; label: string; on: boolean }
 export interface XGroup { name: string; items: XPart[] }
+export interface XSize { value: number }
+export interface XPoint { id: string; size: XSize }
 `
 
 const person = { id: 'p1', name: 'Ana', boss: { id: 'p2', name: 'Bo', tags: ['x', 'y'] } }
@@ -244,6 +246,26 @@ export const STRESS: Readonly<Record<string, ComponentSource>> = {
     html: `<template component="x-axis" props="items: XPart[]; width: number"><svg viewBox="0 0 100 60" width="200"><template each="item of items" key="item.id"><line x1="0" x2="{width}" y1="{item.id}" y2="{item.id}"></line><text x="4" y="{item.id}">{item.label}</text></template></svg></template>`,
     css: `line { stroke: teal; stroke-width: 2 } text { fill: navy; font: 10px monospace }`,
     fixtures: JSON.stringify({ default: { props: { width: 80, items: [{ id: '20', label: 'a', on: true }, { id: '40', label: 'b', on: false }] } } }),
+  },
+  // Charts, also in the content of another component, with the name of the variable that they use.
+  'x-charts': {
+    html: `<template component="x-charts" props="shape: XPoint[]; plain?: number[]; share: number; top?: number">
+      <div class="charts">
+        <chart kind="line" values="{plain}"></chart>
+        <chart class="sales" kind="area" values="{shape}" of="size.value" aria-label="Sales"></chart>
+        <chart class="tall" kind="bars" values="{shape}" of="size.value" min="-20" max="{top}"></chart>
+        <x-box tone="b">
+          <template slot="icon"><chart class="dial" kind="ring" values="{share}" max="100"></chart></template>
+          <chart class="dial" kind="ring" values="{shape}" of="size.value"></chart>
+        </x-box>
+      </div>
+    </template>`,
+    css: `.charts { width: 260px } .charts > svg { display: block; width: 100%; margin: 8px 0; color: teal } .sales .line { stroke: navy; stroke-width: 4 } .tall { height: 60px } .bar:nth-child(2) { fill: orange } .dial { width: 60px } .ring { stroke: #c2410c } .rest { stroke: navy }`,
+    fixtures: JSON.stringify({
+      default: { props: { share: 58, top: 90, plain: [3, 9, 4, 12], shape: [{ id: 'a', size: { value: 40 } }, { id: 'b', size: { value: -12 } }, { id: 'c', size: { value: 75.5 } }] } },
+      bare: { props: { share: 100, shape: [{ id: 'a', size: { value: 7 } }] } },
+      none: { props: { share: 0, plain: [], shape: [] } },
+    }),
   },
   // Its styles match the root of what it contains, and must not reach it.
   'x-around': {
