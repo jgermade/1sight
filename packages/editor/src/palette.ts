@@ -83,9 +83,8 @@ const isSeen = (node: TemplateNode): boolean => {
 }
 const SEEN = new Set(['img', 'svg', 'chart', 'input', 'select', 'textarea', 'video', 'iframe'])
 
-/** A view hears the events of a component. */
-export function eventsOf(project: CompiledProject, view: string, name: string): string {
-  const heard = [...project.components.get(view)?.events.keys() ?? []]
+/** A view hears the events of a component. The names go to `heard`, for the next one. */
+export function eventsOf(project: CompiledProject, view: string, name: string, heard = [...project.components.get(view)?.events.keys() ?? []]): string {
   return [...project.components.get(name)?.events ?? []].map(([event, argument]) => {
     const own = freeName(event, heard)
     heard.push(own)

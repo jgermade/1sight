@@ -29,7 +29,7 @@
   const ImagePicker = await import('./ImagePicker.html')
   const InsertPanel = await import('./InsertPanel.html')
   const AddPanel = await import('./AddPanel.html')
-  const { dataItem, dataToAdd, newText } = await import('./adding')
+  const { dataItem, dataToAdd, partsOf, newText } = await import('./adding')
   const { fittingsAt } = await import('./fitting')
   const NameChanger = await import('./NameChanger.html')
   const NameForm = await import('./NameForm.html')
@@ -526,7 +526,7 @@
     const at = name && source.value && compiled.value && !chosen.path ? { name, source: source.value, project: compiled.value.project } : undefined
     const item = !at ? chosen : chosen.isComponent ? componentItem(at.source, at.project, at.name, chosen.tag)
       : chosen.tag === 'chart' && chosen.html?.includes('values=') === false ? chartItem(at.source, at.project, at.name)
-        : chosen.data ? drawn(chosen.data, target, chosen.as) : chosen
+        : chosen.data ? drawn({ ...chosen, data: chosen.data }, target) : chosen
     if (typeof item === 'string') return void (problem.value = item)
     const path = item.path ? movedPath(item.path, target) : [...target.parent, target.index + (item.count ?? 1) - 1]
     if (!name || !path) return
@@ -566,9 +566,9 @@
     const { source, project, component: name, fixtures, current } = shown
     return { source, project, component: name, path, node: root, example: fixtures[current] && resolveFixture(source, fixtures[current], language.value), language: language.value }
   }
-  const drawn = (data: Source, { parent, index }: Target, as: string | undefined): PaletteItem | string => {
+  const drawn = ({ data, as, isBuilt }: Dragged & { data: Source }, { parent, index }: Target): PaletteItem | string => {
     const [at, node] = [placeAt([...parent, index]), nodeOf(html.value, parent)]
-    return at && node?.type === 'element' ? dataItem(at, node, data, isTextElement(html.value, parent), as) : 'It cannot go there.'
+    return at && node?.type === 'element' ? dataItem(at, node, data, isTextElement(html.value, parent), as, isBuilt ? fittingsAt(at) : undefined) : 'It cannot go there.'
   }
   const adding = derived(() => {
     const row = selectedRow.value
@@ -576,7 +576,8 @@
     const place = isAddOpen && row ? placeAt(kind === 'inside' ? [...path, 0] : path) : undefined
     if (!place || !row) return []
     const other = row.path.length > 1 && holds(row.path) ? (kind === 'inside' ? 'After it' : 'Inside it') : undefined
-    return [{ data: dataToAdd(place), fittings: fittingsAt(place), create: (typed: string) => newText(place, typed), target: `${kind === 'inside' ? 'In' : 'After'} ${row.name}`, other }]
+    const fittings = fittingsAt(place)
+    return [{ data: dataToAdd(place), fittings: fittings.whole, parts: (source: Source) => partsOf(place, source, fittings), create: (typed: string) => newText(place, typed), target: `${kind === 'inside' ? 'In' : 'After'} ${row.name}`, other }]
   })
   const turnAdding = (): void => {
     turned = $raw({ id: selectedId.value ?? '', kind: addKind.value === 'inside' ? 'after' : 'inside' })
@@ -1143,7 +1144,7 @@
     </div>
 
     <AddPanel
-      :each="it in adding.value" :key="component.value" :data="it.data" :fittings="it.fittings" :thumbs="thumbs.value" :components="paletteComponents.value" :create="it.create" :target="it.target" :other="it.other" :problem="problem.value"
+      :each="it in adding.value" :key="component.value" :data="it.data" :fittings="it.fittings" :parts="it.parts" :thumbs="thumbs.value" :components="paletteComponents.value" :create="it.create" :target="it.target" :other="it.other" :problem="problem.value"
       :class="{ dragging: dragged.value }" @add="addHere($event.detail)" @turn="turnAdding()" @close="isAddOpen = false"
     />
 
