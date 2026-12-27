@@ -1,5 +1,6 @@
 //! What an agent can do with a project. `tools.json` has what it reads about each tool.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
@@ -9,7 +10,7 @@ use indexmap::{IndexMap, IndexSet};
 use onesight_core::ast::Node;
 use onesight_core::content::{read_fixtures, resolve_fixture};
 use onesight_core::diagnostics::position_at;
-use onesight_core::fitting::{Data as _, Fitting, OfValues, Shown, Taker, fittings, takers};
+use onesight_core::fitting::{Data as _, Fitting, OfValues, Shown, Taker, fittings, lacking, takers};
 use onesight_core::json::{print_json, quote};
 use onesight_core::model::compile_project;
 use onesight_core::operations::{NewValue, Operation, is_view as is_screen, outline};
@@ -26,11 +27,12 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::browser::{Scripts, Shot, check_accessibility, take_screenshots};
+use crate::browser::{Scripts, Shot, check_accessibility, take_pictures, take_screenshots};
 use crate::content::load_content;
 use crate::exports::export_to_site;
 use crate::files::{load_layers, load_project, save_files};
 use crate::findings::describe_findings;
+use crate::images::{SiteImage, list_brand_images, list_images};
 use crate::integration::{CodeFile, Exporting, exports_of, written_exports};
 use crate::paths::relative;
 use crate::selection::{Selection, Selections};
@@ -40,6 +42,9 @@ use crate::values::ValueChange;
 use crate::workspace::{Failure, Outcome, Reason, Refusal, Saved, TextChange, Workspace, revision_in};
 
 const MAX_SHOTS: usize = 8;
+/// In one image, so that each one can still be told apart.
+const MAX_PICTURES: usize = 30;
+const MAX_ADDRESSES: usize = 200;
 /// How long the editor may take to follow a change.
 const EDITOR_DELAY: Duration = Duration::from_secs(2);
 
@@ -155,6 +160,12 @@ struct ShowArguments {
 }
 
 #[derive(Deserialize)]
+struct ImagesArguments {
+    #[serde(default)]
+    find: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct ExportArguments {
     target: Target,
     #[serde(default)]
@@ -191,6 +202,7 @@ impl Tools {
             "set_content" => read(name, arguments).and_then(|arguments| self.set_content(arguments)),
             "set_values" => read(name, arguments).and_then(|arguments| self.set_values(&arguments)),
             "screenshot" => read(name, arguments).and_then(|arguments| self.screenshot(&arguments)),
+            "show_images" => read(name, arguments).and_then(|arguments| self.show_images(&arguments)),
             "check_accessibility" => read(name, arguments).and_then(|arguments| self.check_accessibility(&arguments)),
             "read_exports" => self.read_exports(),
             // Without them, it could be read as if it were to stop exporting.
@@ -369,12 +381,14 @@ impl Tools {
         shots.truncate(MAX_SHOTS);
         let images = take_screenshots(&project, &site, &shots, width, &self.scripts)?;
         let mut content = Vec::new();
+        // The fonts of the page are the same in every case.
+        let mut said = BTreeSet::new();
         for (image, name) in images.into_iter().zip(&names) {
             let mut notes = vec![format!("{name}:")];
             if image.is_cut {
                 notes.push("The image is cut: the component is too large.".into());
             }
-            if !image.blocked.is_empty() {
+            if !image.blocked.is_empty() && said.insert(image.blocked.clone()) {
                 let blocked = image.blocked.into_iter().collect::<Vec<_>>().join(", ");
                 notes.push(format!("Not loaded, not in the project and screenshots have no network: {blocked}"));
             }
@@ -385,6 +399,47 @@ impl Tools {
             content.push(text_part(&format!("Not shown: {}.", names[MAX_SHOTS..].join(", "))));
         }
         content.extend(describe_problems(&site).map(|problems| text_part(&problems)));
+        Ok(ToolResult { content, is_error: false })
+    }
+
+    fn show_images(&self, ImagesArguments { find }: &ImagesArguments) -> Answer {
+        let site = load_site(self.workspace.enter().directory).map_err(failed)?;
+        let all = [list_brand_images(&site).map_err(failed)?, list_images(site.public_directory.as_deref()).map_err(failed)?].concat();
+        if all.is_empty() {
+            return Err(match site.public_directory {
+                Some(_) => "The site has no images.".into(),
+                None => format!("There are no images: {SETTINGS} does not say which directory is \"public\"."),
+            });
+        }
+        let words: Vec<String> = find.iter().flat_map(|find| find.split_whitespace()).map(str::to_lowercase).collect();
+        let found: Vec<String> =
+            all.into_iter().map(|SiteImage { url, .. }| url).filter(|url| words.iter().all(|word| url.to_lowercase().contains(word))).collect();
+        if found.is_empty() {
+            return Err("No image has that in its address.".into());
+        }
+        let (shown, others) = found.split_at(found.len().min(MAX_PICTURES));
+        let mut content = Vec::new();
+        // Without a browser, the addresses are of use too.
+        let (sizes, note) = match take_pictures(&site, shown) {
+            Ok((png, sizes)) => {
+                content.push(json!({ "type": "image", "data": png, "mimeType": "image/png" }));
+                (sizes, None)
+            }
+            Err(error) => (Vec::new(), Some(format!("They could not be drawn: {error}"))),
+        };
+        let line = |(index, url): (usize, &String)| match sizes.get(index) {
+            Some([0, _]) => format!("{}. {url} (cannot be shown)", index + 1),
+            Some([width, height]) => format!("{}. {url} ({width}x{height})", index + 1),
+            None => format!("{}. {url}", index + 1),
+        };
+        let mut lines: Vec<String> = shown.iter().enumerate().map(line).collect();
+        if !others.is_empty() {
+            let rest = others.len().saturating_sub(MAX_ADDRESSES);
+            lines.push(format!("Not drawn, ask for some of them with \"find\": {}", others[..others.len().min(MAX_ADDRESSES)].join(", ")));
+            lines.extend((rest > 0).then(|| format!("and {rest} more")));
+        }
+        lines.extend(note);
+        content.insert(0, text_part(&lines.join("\n")));
         Ok(ToolResult { content, is_error: false })
     }
 
@@ -615,6 +670,9 @@ fn find_fittings(takers: &[Taker], data: &OfValues, key: &str, lines: &mut Vec<S
     // One that loses something is only of use if there is no other.
     let is_complete = found.iter().any(|one| one.without.is_empty());
     found.retain(|one| one.without.is_empty() || (one.is_used && !is_complete));
+    if !is_complete {
+        found.extend(lacking(takers, data));
+    }
     lines.extend(found.iter().take(2).map(|one| format!("{label}{}", print_fitting(one, name))));
     for (member, _, inside) in data.members() {
         let key = if key.is_empty() { member } else { format!("{key}.{member}") };
@@ -622,7 +680,7 @@ fn find_fittings(takers: &[Taker], data: &OfValues, key: &str, lines: &mut Vec<S
     }
 }
 
-fn print_fitting(Fitting { component, given, ids, without, is_each, is_used, .. }: &Fitting, name: &str) -> String {
+fn print_fitting(Fitting { component, given, ids, without, missing, is_each, is_used, .. }: &Fitting, name: &str) -> String {
     let (each, holder) = if *is_each { (", each one", "item") } else { ("", name) };
     let taken =
         |(prop, member): (&String, &String)| if member.is_empty() { format!(" {prop}=\"{{{holder}}}\"") } else { format!(" {prop}=\"{{{holder}.{member}}}\"") };
@@ -633,6 +691,9 @@ fn print_fitting(Fitting { component, given, ids, without, is_each, is_used, .. 
     }
     if !ids.is_empty() {
         notes.push(format!("needs its own {}", ids.join(", ")));
+    }
+    if !missing.is_empty() {
+        notes.push(format!("also needs {}", missing.join(", ")));
     }
     if !without.is_empty() {
         notes.push(format!("does not show {}", without.join(", ")));
@@ -686,7 +747,7 @@ fn describe_site(site: &Site) -> Vec<String> {
     }
     if let Some(public) = &site.public_directory {
         let place = Some(relative(&site.root, public)).filter(|place| !place.is_empty()).unwrap_or_else(|| ".".into());
-        parts.push(section("files of the site", &format!("The site serves {place} at \"/\": <img src=\"/…\">.")));
+        parts.push(section("files of the site", &format!("The site serves {place} at \"/\": <img src=\"/…\">. show_images gives its images.")));
     }
     parts.extend(describe_problems(site));
     parts

@@ -359,6 +359,31 @@
                 "properties": {
                   "op": {
                     "type": "string",
+                    "const": "copyProps"
+                  },
+                  "from": {
+                    "type": "string"
+                  },
+                  "names": {
+                    "description": "Only these.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "op",
+                  "from"
+                ],
+                "additionalProperties": false,
+                "description": "Takes from another component or view the props that the markup uses and are not here yet, with their types and their example data. In a new view, the ones of the layout: { \"op\": \"copyProps\", \"from\": \"home\" }, after the addProp of its own."
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
                     "const": "setProp"
                   },
                   "name": {
@@ -813,6 +838,28 @@
       "required": [
         "component"
       ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "show_images",
+    "title": "See the images of the site",
+    "description": "Get the images that the site has in one picture, with the address and the size of each one. Use it to choose a photo by what it shows, and not by its name.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "find": {
+          "description": "Words that the address has. If omitted, all of them: the first 30 are drawn.",
+          "type": "string"
+        }
+      },
       "$schema": "http://json-schema.org/draft-07/schema#"
     },
     "annotations": {

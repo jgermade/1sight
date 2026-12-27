@@ -209,6 +209,34 @@ describe('a page of a web', () => {
   })
 })
 
+describe('copyProps', () => {
+  it('takes what the markup uses, with its type and its example', () => {
+    const given = applyOperations(project(), 'app-frame', [
+      { op: 'create', html: '<p>x</p>' },
+      { op: 'setType', name: 'Link', members: { url: 'string' } },
+      { op: 'addProp', name: 'links', type: 'Link[]', fixture: [{ url: '/a' }] },
+      { op: 'addProp', name: 'title', type: 'string', fixture: 'Theirs' },
+      { op: 'addProp', name: 'note', type: 'string', optional: true },
+      { op: 'addProp', name: 'link', type: 'string', fixture: 'not this one' },
+      { op: 'addProp', name: 'other', type: 'string', fixture: 'nor this one' },
+    ]).project
+    const made = applyOperations(given, 'a-page', [
+      { op: 'create', html: '<div><h1>{title}</h1><template if="note"><i>{note}</i></template><template each="link of links" key="link.url"><a href="{link.url}">x</a></template></div>' },
+      { op: 'addProp', name: 'title', type: 'string', fixture: 'Mine' },
+      { op: 'copyProps', from: 'app-frame' },
+    ])
+    expect(made.introduced).toEqual([])
+    const { html, fixtures } = made.project.components['a-page']!
+    expect(html).toContain('props="title: string; links: Link[]; note?: string"')
+    expect(JSON.parse(fixtures)).toEqual({ default: { props: { title: 'Mine', links: [{ url: '/a' }] } } })
+    const again = (operation: Operation): unknown => applyOperations(made.project, 'a-page', [operation])
+    expect(() => again({ op: 'copyProps', from: 'app-frame' })).toThrow('nothing to take')
+    expect(() => again({ op: 'copyProps', from: 'app-nope' })).toThrow('no component')
+    expect(() => again({ op: 'copyProps', from: 'app-frame', names: ['nope'] })).toThrow('has no prop "nope"')
+    expect(applyOperations(made.project, 'a-page', [{ op: 'copyProps', from: 'app-frame', names: ['other'] }]).project.components['a-page']!.html).toContain('other: string')
+  })
+})
+
 describe('removeProp', () => {
   it('takes the values of a prop away, also where the component is used', () => {
     const result = applyOperations(project(having('users', { state: { isMenuOpen: false, text: '' } })), 'app-layout', [

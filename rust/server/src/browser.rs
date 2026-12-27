@@ -80,6 +80,36 @@ pub fn take_screenshots(project: &ProjectSource, site: &Site, shots: &[Shot], wi
     })
 }
 
+/// Some images of the site in one, with their numbers, and the size of each one: 0 if it cannot be shown.
+pub fn take_pictures(site: &Site, addresses: &[String]) -> Result<(String, Vec<[u32; 2]>)> {
+    let browser = Browser::start()?;
+    let mut page = Page::open(&browser, site, "images", 960)?;
+    let shown = page.evaluate(&format!("({PICTURES})({})", json!(addresses)))?;
+    let sizes = serde_json::from_value(shown["sizes"].clone()).map_err(|error| error.to_string())?;
+    let clip = json!({ "x": 0, "y": 0, "width": 960, "height": shown["height"], "scale": 1 });
+    let image = page.call("Page.captureScreenshot", json!({ "format": "png", "clip": clip, "captureBeyondViewport": true }))?;
+    page.close();
+    Ok((image["data"].as_str().unwrap_or_default().into(), sizes))
+}
+
+/// The squares let see what is transparent.
+const PICTURES: &str = "async (addresses) => {
+  document.body.style.cssText = 'margin: 0; padding: 8px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; font: 14px sans-serif'
+  const sizes = await Promise.all(addresses.map(async (address, index) => {
+    const figure = document.createElement('figure'), image = new Image(), name = document.createElement('figcaption')
+    figure.style.cssText = 'margin: 0; min-width: 0'
+    image.style.cssText = 'display: block; width: 100%; height: 130px; object-fit: contain; background: repeating-conic-gradient(#aaa 0 25%, #ccc 0 50%) 0 0 / 16px 16px'
+    name.style.cssText = 'overflow: hidden; white-space: nowrap; text-overflow: ellipsis'
+    name.textContent = `${index + 1}. ${address.split('/').at(-1)}`
+    figure.append(image, name)
+    document.body.append(figure)
+    image.src = address
+    await image.decode().catch(() => undefined)
+    return [image.naturalWidth, image.naturalHeight]
+  }))
+  return { sizes, height: Math.ceil(document.body.getBoundingClientRect().height) }
+}";
+
 /// Takes the animations to their end, or to their start if they have none. Transitions go away: while the image is taken the
 /// page has another width for a moment, and what is only for a wide one would come back little by little.
 const STILL: &str = "document.head.appendChild(document.createElement('style')).textContent = '*, ::before, ::after { transition: none !important }'

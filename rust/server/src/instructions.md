@@ -30,7 +30,8 @@ The format:
 - In an app with a brand, a component for all of its apps is created with "brand": true in apply_ops.
 - A prop that is no longer used is taken away with removeProp, and setProp says whether it can be left out.
 - What every view shares, such as a header and a footer, is a component with a slot that is the root of the views. Give its data as props of each view, with the
-  same names in all of them: the user's code can give those once, in shared.code.ts.
+  same names in all of them: the user's code can give those once, in shared.code.ts. In a new view, write the markup, add its own
+  props and then { "op": "copyProps", "from": "home" } brings the shared ones with their examples.
 - A link to a view has its name and its params, and no href: <a view="user-detail" with-id="{user.id}">. A component of a brand cannot have one.
 - Tags close explicitly, except void elements: <slot></slot>, not <slot />.
 - Write markup as people do: one element per line, indented two spaces, unless it is short.
@@ -53,6 +54,7 @@ changes it. Choose the framework and its shape (components, a web or an applicat
 If there is a get_selection tool, the user works in an editor next to you: call it when they say
 "this" without naming it.
 
+To use an image of the site, look at them with show_images.
 After changing how something looks, check it with screenshot. Before you finish a component, run
 check_accessibility and fix what it finds.
 

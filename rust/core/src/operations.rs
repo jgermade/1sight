@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use crate::ast::{Attribute, AttributeValue, ElementNode, Node, TextNode, VOID_ELEMENTS};
 use crate::css::{is_one_declaration, width_limit};
 use crate::diagnostics::FormatError;
-use crate::expression::{is_camel_case, parse_condition};
+use crate::expression::{EventArgument, is_camel_case, parse_condition, parse_handler, parse_loop};
 use crate::json::print_json;
 use crate::parser::{is_attribute_name, parse};
 use crate::project::{ComponentSource, Edit, ProjectSource, diff_projects};
@@ -100,6 +100,13 @@ pub enum Operation {
         #[serde(default, deserialize_with = "present")]
         fixture: Option<Value>,
     },
+    /// Takes from another component or view the props that the markup uses and are not there yet, such as the ones of a
+    /// layout, with their types and their example. `names` takes only those.
+    CopyProps {
+        from: String,
+        #[serde(default)]
+        names: Option<Vec<String>>,
+    },
     /// Whether who uses the component can leave a prop out.
     SetProp {
         name: String,
@@ -151,6 +158,7 @@ impl Operation {
             Self::SetStyle { .. } => "setStyle",
             Self::SetKeyframes { .. } => "setKeyframes",
             Self::AddProp { .. } => "addProp",
+            Self::CopyProps { .. } => "copyProps",
             Self::SetProp { .. } => "setProp",
             Self::RemoveProp { .. } => "removeProp",
             Self::AddVariant { .. } => "addVariant",
@@ -284,6 +292,9 @@ fn apply_one(project: &mut ProjectSource, name: &str, operation: &Operation) -> 
     if let Operation::RemoveProp { name: prop } = operation {
         return remove_prop(project, name, prop);
     }
+    if let Operation::CopyProps { from, names } = operation {
+        return copy_props(project, name, from, names.as_deref());
+    }
     let Some(source) = project.components.get_mut(name) else {
         return fail(format!("There is no component \"{name}\". Start with the operation \"create\"."));
     };
@@ -346,7 +357,12 @@ fn change_component(source: &mut ComponentSource, operation: &Operation) -> Resu
                 cases.insert(name.clone(), case);
             })?;
         }
-        Operation::Create { .. } | Operation::RemoveProp { .. } | Operation::SetView { .. } | Operation::SetStart | Operation::SetType { .. } => {
+        Operation::Create { .. }
+        | Operation::CopyProps { .. }
+        | Operation::RemoveProp { .. }
+        | Operation::SetView { .. }
+        | Operation::SetStart
+        | Operation::SetType { .. } => {
             return fail("This operation is not of a component.");
         }
     }
@@ -652,6 +668,87 @@ fn add_prop(source: &mut ComponentSource, name: &str, kind: &str, optional: bool
     }
     source.html = html;
     Ok(())
+}
+
+fn copy_props(project: &mut ProjectSource, component: &str, from: &str, names: Option<&[String]>) -> Result<(), Problem> {
+    let missing = |name: &str| Problem(format!("There is no component \"{name}\"."));
+    let given = project.components.get(from).ok_or_else(|| missing(from))?;
+    let known = props_of(&given.html)?;
+    if let Some(unknown) = names.into_iter().flatten().find(|name| !known.iter().any(|prop| prop.name == **name)) {
+        return fail(format!("\"{from}\" has no prop \"{unknown}\"."));
+    }
+    let cases: Value = serde_json::from_str(&given.fixtures).unwrap_or_default();
+    let case = cases.get("default").or_else(|| cases.as_object()?.values().next());
+    let example = case.and_then(|case| case["props"].as_object()).cloned().unwrap_or_default();
+
+    let source = project.components.get_mut(component).ok_or_else(|| missing(component))?;
+    let own = props_of(&source.html)?;
+    let mut used = HashSet::new();
+    for node in &parse(&source.html)? {
+        collect_names(node, &[], &mut used);
+    }
+    let is_wanted = |prop: &Prop| names.map_or_else(|| used.contains(&prop.name), |names| names.contains(&prop.name));
+    let copied: Vec<Prop> = known.into_iter().filter(|prop| is_wanted(prop) && !own.iter().any(|other| other.name == prop.name)).collect();
+    if copied.is_empty() {
+        return fail(format!("There is nothing to take from \"{from}\": the markup uses no prop of it that is missing here."));
+    }
+    source.fixtures = update_fixtures(&source.fixtures, |cases| {
+        for props in cases.values_mut().filter_map(|case| case.get_mut("props")).filter_map(Value::as_object_mut) {
+            for name in copied.iter().map(|prop| &prop.name) {
+                if let Some(value) = example.get(name).filter(|_| !props.contains_key(name)) {
+                    props.insert(name.clone(), value.clone());
+                }
+            }
+        }
+    })?;
+    source.html = update_props(&source.html, |props| {
+        props.extend(copied);
+        Ok(())
+    })?;
+    Ok(())
+}
+
+fn props_of(html: &str) -> Result<Vec<Prop>, Problem> {
+    let mut found = Vec::new();
+    update_props(html, |props| {
+        found.clone_from(props);
+        Ok(())
+    })?;
+    Ok(found)
+}
+
+/// The names that a node takes from outside: not the ones of its lists.
+fn collect_names(node: &Node, inside: &[String], names: &mut HashSet<String>) {
+    let mut add = |path: &[String]| names.extend(path.first().filter(|name| !inside.contains(name)).cloned());
+    let element = match node {
+        Node::Expression(node) => return add(&node.condition.path),
+        Node::Element(element) => element,
+        _ => return,
+    };
+    let mut inner = inside.to_vec();
+    for Attribute { name, value, .. } in &element.attributes {
+        match value {
+            AttributeValue::Expression { condition } => add(&condition.path),
+            AttributeValue::Static { value } if element.name == "template" && name == "if" => {
+                add(&parse_condition(value).map(|found| found.path).unwrap_or_default())
+            }
+            AttributeValue::Static { value } if element.name == "template" && name == "each" => {
+                if let Some(list) = parse_loop(value) {
+                    add(&list.path);
+                    inner.push(list.variable);
+                }
+            }
+            AttributeValue::Static { value } if name.starts_with("on-") => {
+                if let Some(EventArgument::Path { path }) = parse_handler(value).and_then(|handler| handler.argument) {
+                    add(&path);
+                }
+            }
+            _ => {}
+        }
+    }
+    for child in &element.children {
+        collect_names(child, &inner, names);
+    }
 }
 
 /// The markup that still uses the prop is a problem of the result.
