@@ -1,0 +1,72 @@
+<!-- An administrator confirms that it is them, with a passkey or with a code by mail. `answer` gets whether they did. -->
+<script :setup="{ asked, answer }: { asked: Asked; answer: (isConfirmed: boolean) => void }" lang="ts">
+  import type { Asked } from './api'
+
+  const { ask } = await import('./api')
+  const CloseButton = await import('./CloseButton.html')
+  const { openDialog, openSheet } = await import('./dialog')
+  const { HAS_PASSKEYS, confirmWithPasskey } = await import('./passkeys')
+
+  const ways = asked.ways.filter((way) => way === 'email' || HAS_PASSKEYS)
+  let isSent = false
+  let isBusy = false
+  let problem = ways.length === 0 ? 'It is confirmed with a passkey, and this browser has none.' : undefined
+  let isConfirmed = false
+  const attempt = async (act: () => Promise<unknown>): Promise<void> => {
+    if (isBusy) return
+    isBusy = true
+    problem = undefined
+    try {
+      await act()
+    } catch (error) {
+      problem = (error as Error).message
+    } finally {
+      isBusy = false
+    }
+  }
+  const close = (): void => ($self('dialog') as HTMLDialogElement).close()
+  const finish = (): void => {
+    isConfirmed = true
+    close()
+  }
+  const usePasskey = () => attempt(async () => {
+    if (await confirmWithPasskey(asked.id)) finish()
+  })
+  const send = () => attempt(async () => {
+    await ask('api/account/confirm/start', { id: asked.id, by: 'email' })
+    isSent = true
+    await $tick()
+    ;($self('input') as HTMLInputElement | null)?.focus()
+  })
+  const enter = (event: Event) => attempt(async () => {
+    const code = String(new FormData(event.target as HTMLFormElement).get('code') ?? '').trim()
+    await ask('api/account/confirm', { id: asked.id, code })
+    finish()
+  })
+
+  await $mounted()
+  const dialog = $self('dialog') as HTMLDialogElement
+  const parent = dialog.parentElement?.closest('dialog')
+  if (parent) openSheet(dialog, parent, () => answer(isConfirmed))
+  else openDialog(dialog, () => answer(isConfirmed))
+  dialog.querySelector<HTMLElement>('.action')?.focus()
+</script>
+
+<div class="veil" @click="close()"></div>
+<dialog class="window small" aria-label="Confirm that it is you">
+  <header>
+    <h2>Confirm that it is you</h2>
+    <CloseButton />
+  </header>
+  <p class="wanted">{{ asked.what }}</p>
+  <p :if="problem" class="alert" role="alert">{{ problem }}</p>
+  <form :if="isSent" class="form" aria-label="Confirm with a code" @submit.prevent="enter">
+    <p class="hint">You have a mail with a code of six digits. It lasts ten minutes.</p>
+    <label>Code<input class="code" name="code" required inputmode="numeric" pattern="\s*[0-9]{6}\s*" title="Six digits" autocomplete="one-time-code"></label>
+    <button type="submit" class="action primary" :disabled="isBusy">Confirm</button>
+  </form>
+  <div :else class="form">
+    <button :if="ways.includes('passkey')" type="button" class="action primary" :disabled="isBusy" @click="usePasskey">Use a passkey</button>
+    <button :if="ways.includes('email')" type="button" :class="['action', { primary: !ways.includes('passkey') }]" :disabled="isBusy" @click="send">{{ isBusy ? 'One moment…' : 'Send me a code' }}</button>
+  </div>
+</dialog>

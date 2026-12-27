@@ -39,6 +39,13 @@ async function setUp(): Promise<void> {
   await page.keyboard.press('Enter')
   await page.getByRole('region', { name: 'acme' }).waitFor()
 }
+async function confirm(what: string): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: 'Confirm that it is you' })
+  await dialog.getByText(what).waitFor()
+  await dialog.getByRole('button', { name: 'Send me a code' }).click()
+  await dialog.getByLabel('Code', { exact: true }).fill(await box.confirmation('ana@example.com'))
+  await dialog.getByRole('button', { name: 'Confirm' }).click()
+}
 async function enter(other: Page, email: string): Promise<void> {
   await other.getByLabel('Email').fill(email)
   await other.keyboard.press('Enter')
@@ -81,20 +88,24 @@ it('sets a server up, and shares a project with a person', async () => {
   const accounts = page.getByRole('dialog', { name: 'Server' })
   expect(await accounts.getByLabel('Mail server').inputValue()).toBe('127.0.0.1')
   await accounts.getByRole('button', { name: 'Delete the account leo@example.com' }).click()
+  // The browser writes in its console each time that it is asked to confirm.
+  allow(/40[13]|422/)
   await accounts.getByRole('button', { name: 'Delete the account', exact: true }).click()
+  await confirm('Delete the account leo@example.com')
   await expect.poll(() => accounts.getByRole('listitem').count()).toBe(1)
   await other.evaluate(() => window.dispatchEvent(new Event('focus')))
   await other.getByRole('heading', { name: 'Enter in 1sight' }).waitFor()
   await context.close()
 
   // Nobody is left without an administrator.
-  allow(/422/)
   await accounts.getByLabel('ana@example.com is an administrator').click()
   await accounts.getByText('It is the only administrator').waitFor()
   expect(await accounts.getByLabel('ana@example.com is an administrator').isChecked()).toBe(true)
 })
 
 it('enters with a passkey', async () => {
+  // As it is asked to confirm.
+  allow(/403/)
   const devices = await page.context().newCDPSession(page)
   await devices.send('WebAuthn.enable', { enableUI: false })
   await devices.send('WebAuthn.addVirtualAuthenticator', {
@@ -105,12 +116,15 @@ it('enters with a passkey', async () => {
   const account = page.getByRole('dialog', { name: 'Your account' })
   await account.getByRole('form', { name: 'New passkey' }).getByLabel('Name').fill('Laptop')
   await account.getByRole('button', { name: 'Add a passkey' }).click()
+  await confirm('Add a passkey to your account')
   await account.getByRole('button', { name: 'Delete the passkey Laptop' }).waitFor()
 
   const token = account.getByRole('form', { name: 'New token' })
   await token.getByLabel('Name').fill('Claude')
   await token.getByLabel('Project').selectOption('acme')
   await token.getByRole('button', { name: 'Create a token' }).click()
+  // The new passkey is good for this too.
+  await page.getByRole('button', { name: 'Use a passkey' }).click()
   const command = (await account.locator('.command').textContent())!
   const list = await fetch(`${own.url}acme/apps/web/-/mcp`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: /Bearer onesight_[\w-]+/.exec(command)![0] }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
@@ -129,4 +143,51 @@ it('enters with a passkey', async () => {
   await account.getByRole('button', { name: 'Leave' }).click()
   await Promise.all([entered(), page.getByRole('button', { name: 'Use a passkey' }).click()])
   await page.getByRole('region', { name: 'acme' }).waitFor()
+})
+
+it('confirms only with a passkey, if the administrators want', async () => {
+  // As it is asked to confirm.
+  allow(/403|422/)
+  const devices = await page.context().newCDPSession(page)
+  await devices.send('WebAuthn.enable', { enableUI: false })
+  await devices.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  })
+  await setUp()
+  const account = page.getByRole('dialog', { name: 'Your account' })
+  const server = page.getByRole('dialog', { name: 'Server' })
+  const only = server.getByRole('combobox', { name: 'How administrators confirm' })
+  await page.getByRole('button', { name: 'Server' }).click()
+  await only.selectOption('passkey')
+  await server.getByText('Add a passkey to your account first').waitFor()
+  expect(await only.inputValue()).toBe('both')
+  await server.getByRole('button', { name: 'Close' }).click()
+
+  await page.getByRole('button', { name: 'ana@example.com', exact: true }).click()
+  await account.getByRole('form', { name: 'New passkey' }).getByLabel('Name').fill('Laptop')
+  await account.getByRole('button', { name: 'Add a passkey' }).click()
+  await confirm('Add a passkey to your account')
+  await account.getByRole('button', { name: 'Delete the passkey Laptop' }).waitFor()
+  await account.getByRole('button', { name: 'Close' }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Confirm that it is you' })
+  await page.getByRole('button', { name: 'Server' }).click()
+  await only.selectOption('passkey')
+  await dialog.getByRole('button', { name: 'Use a passkey' }).click()
+  await dialog.waitFor({ state: 'detached' })
+  await expect.poll(async () => (await (await page.request.get(`${own.url}api/accounts`)).json()).confirm).toBe('passkey')
+  await server.getByRole('button', { name: 'Close' }).click()
+
+  // The mail is not offered any more, not even to delete the last one.
+  await page.getByRole('button', { name: 'ana@example.com', exact: true }).click()
+  await account.getByRole('button', { name: 'Delete the passkey Laptop' }).click()
+  await dialog.getByText('Delete a passkey of your account').waitFor()
+  expect(await dialog.getByRole('button', { name: 'Send me a code' }).count()).toBe(0)
+  await dialog.getByRole('button', { name: 'Use a passkey' }).click()
+  await expect.poll(() => account.getByRole('button', { name: /^Delete the passkey/ }).count()).toBe(0)
+  // Without one, only adding it can be confirmed, by mail.
+  const token = account.getByRole('form', { name: 'New token' })
+  await token.getByLabel('Name').fill('Claude')
+  await token.getByRole('button', { name: 'Create a token' }).click()
+  await account.getByText('This is confirmed with a passkey. Add one first').waitFor()
 })

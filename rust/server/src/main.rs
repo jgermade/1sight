@@ -7,12 +7,13 @@ use std::sync::Arc;
 use onesight_server::assets::{load_assets, load_scripts};
 use onesight_server::create::{self, Asker, CreateError, Wanted, decide, find_design, package_manager};
 use onesight_server::exports::export_to_site;
-use onesight_server::first_screen::{start_home, start_server};
+use onesight_server::first_screen::{rest_from_confirming, start_home, start_server};
 use onesight_server::http::{Options, start_http};
 use onesight_server::local::listen;
 use onesight_server::mcp;
 use onesight_server::paths::resolve;
 use onesight_server::tools::Tools;
+use onesight_server::updates::install::{install_update, wait_for_updates};
 use onesight_server::uploads::LASTS;
 use onesight_server::workspace::Workspace;
 use url::Url;
@@ -31,6 +32,9 @@ const USAGE: &str = "Usage:
       The projects under a directory, with their brands and apps: creates them, and opens each one in the editor.
   onesight <directory> --serve --url https://design.example.com [--port <port>]
       The same for several people, with accounts, in a server behind a proxy with that address.
+  onesight <directory> --no-confirm
+      Lets the administrators of that server go on for ten minutes without confirming that it is them,
+      for a lost passkey or a mail server that does not work.
   onesight <components directory> --export
       Exports to those directories once, for a build. Fails if the project has errors.
   onesight --version";
@@ -46,6 +50,7 @@ struct Arguments {
     url: Option<Url>,
     is_server: bool,
     is_export: bool,
+    is_resting: bool,
     /// Opens the browser too, in this part of the editor.
     shown: Option<&'static str>,
 }
@@ -68,6 +73,7 @@ fn read_arguments(arguments: ArgsOs) -> Result<Arguments, String> {
                 let url = value()?;
                 read.url = Some(Url::parse(&url).map_err(|_| format!("\"{url}\" is not an address."))?);
             }
+            "--no-confirm" => read.is_resting = true,
             "--export" => read.is_export = true,
             "--out" => read.output = Some(resolve(&here, value()?)),
             "--port" => {
@@ -99,6 +105,9 @@ fn main() -> ExitCode {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
+        // Only the chart runs them.
+        Some("updater") => return in_cluster(wait_for_updates()),
+        Some("install-update") => return in_cluster(install_update()),
         Some("create") => return answer(create()),
         None => return answer(open_design()),
         _ => {}
@@ -110,7 +119,12 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let result = if arguments.is_export {
+    let result = if arguments.is_resting {
+        rest_from_confirming(&arguments.directory).map(|()| {
+            println!("Nothing has to be confirmed for ten minutes.");
+            ExitCode::SUCCESS
+        })
+    } else if arguments.is_export {
         export(&arguments)
     } else if arguments.is_editor || arguments.is_home || arguments.is_server {
         serve(&arguments)
@@ -121,6 +135,16 @@ fn main() -> ExitCode {
         eprintln!("{error}");
         ExitCode::from(2)
     })
+}
+
+fn in_cluster(result: Result<(), String>) -> ExitCode {
+    result.map_or_else(
+        |error| {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        },
+        |()| ExitCode::SUCCESS,
+    )
 }
 
 fn answer(result: Result<ExitCode, CreateError>) -> ExitCode {

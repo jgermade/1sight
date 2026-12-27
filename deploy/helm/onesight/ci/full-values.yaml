@@ -28,3 +28,8 @@ affinity:
       nodeSelectorTerms:
         - matchExpressions:
             - {key: design, operator: Exists}
+updateCheck: true
+selfUpdate:
+  enabled: true
+  env:
+    - {name: HTTPS_PROXY, value: http://proxy.example.com:3128}

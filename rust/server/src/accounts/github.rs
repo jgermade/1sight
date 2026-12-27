@@ -108,22 +108,25 @@ impl Accounts {
         if !organization.is_empty() && !is_repository(&format!("{organization}/a")) {
             return Err(refused(400, "That is not the name of an organization, as it is in its address."));
         }
-        let state = secret();
-        let place = if organization.is_empty() { String::new() } else { format!("organizations/{organization}/") };
-        let host = self.address.split_once("://").map_or(self.address.as_str(), |(_, host)| host);
-        let name: String = format!("1sight {host}").chars().take(34).collect();
-        let manifest = json!({
-            "name": name,
-            "url": self.address,
-            "description": "Opens pull requests with the code of the designs.",
-            "redirect_url": format!("{}/api/accounts/github/made", self.address),
-            "setup_url": self.address,
-            "public": false,
-            "default_permissions": { "contents": "write", "pull_requests": "write" },
-        });
-        let address = format!("https://github.com/{place}settings/apps/new?state={state}");
-        *lock(&self.making) = Some(Making { state, email: who.email.clone(), expires: now() + APP_LASTS });
-        send_json(200, &json!({ "address": address, "manifest": manifest.to_string() }))
+        let whose = if organization.is_empty() { String::new() } else { format!(" of {organization}") };
+        self.confirmed(request, who, &format!("Connect 1sight with an app of GitHub{whose}"), false, || {
+            let state = secret();
+            let place = if organization.is_empty() { String::new() } else { format!("organizations/{organization}/") };
+            let host = self.address.split_once("://").map_or(self.address.as_str(), |(_, host)| host);
+            let name: String = format!("1sight {host}").chars().take(34).collect();
+            let manifest = json!({
+                "name": name,
+                "url": self.address,
+                "description": "Opens pull requests with the code of the designs.",
+                "redirect_url": format!("{}/api/accounts/github/made", self.address),
+                "setup_url": self.address,
+                "public": false,
+                "default_permissions": { "contents": "write", "pull_requests": "write" },
+            });
+            let address = format!("https://github.com/{place}settings/apps/new?state={state}");
+            *lock(&self.making) = Some(Making { state, email: who.email.clone(), expires: now() + APP_LASTS });
+            send_json(200, &json!({ "address": address, "manifest": manifest.to_string() }))
+        })
     }
 
     /// Where GitHub sends the administrator back, with a code that is good once. Then it goes to choose its repositories.
@@ -141,10 +144,12 @@ impl Accounts {
         Ok(answer)
     }
 
-    pub(super) fn forget_app(&self, request: &Request) -> Answer {
+    pub(super) fn forget_app(&self, request: &Request, who: &Who) -> Answer {
         json_of(request)?;
-        self.store.forget_settings(APP)?;
-        send_json(200, &json!({}))
+        self.confirmed(request, who, "Disconnect 1sight from its app of GitHub", false, || {
+            self.store.forget_settings(APP)?;
+            send_json(200, &json!({}))
+        })
     }
 
     /// A new project or design in the place of an old one does not go where that one did.

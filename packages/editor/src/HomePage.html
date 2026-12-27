@@ -15,7 +15,7 @@
 
   let projects: readonly Project[] | undefined
   /** Whose screen it is, in a server. */
-  let account: { email: string; isAdmin: boolean } | null = null
+  let account: { email: string; isAdmin: boolean; newer: string | null } | null = null
   /** The project whose people are shown, or another dialog. */
   let dialog: Project | 'account' | 'server' | undefined
   let entries: readonly Entry[] = []
@@ -143,7 +143,7 @@
   <header class="home-bar">
     <svg class="logo" viewBox="0 18 120 84" role="img" aria-label="1sight"><path d="M38 28 10 60 38 92M82 28 110 60 82 92" /><path class="one" d="M51 45 64 34V86" /></svg>
     <h1>Projects</h1>
-    <button :if="account?.isAdmin" type="button" class="action" @click="dialog = 'server'"><AppIcon name="server" />Server</button>
+    <button :if="account?.isAdmin" type="button" class="action" @click="dialog = 'server'"><AppIcon name="server" />Server<span :if="account.newer" class="badge" :title="`1sight ${account.newer} is out`">{{ account.newer }}</span></button>
     <button :if="account" type="button" class="action" @click="dialog = 'account'"><AppIcon name="person" />{{ account.email }}</button>
     <button :if="!account || account.isAdmin" type="button" class="action" @click="naming = { kind: 'project' }"><AppIcon name="plus" />New project</button>
   </header>

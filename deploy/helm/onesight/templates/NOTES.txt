@@ -14,3 +14,7 @@ Your designs and the accounts are in the volume {{ include "onesight.fullname" .
 
 WARNING: there is no volume. The designs and the accounts are lost with the pod.
 {{- end }}
+{{- if .Values.selfUpdate.enabled }}
+
+The administrators can update it from Server. The updater can read and write the Secrets of the namespace {{ .Release.Namespace }}: keep it only for 1sight.
+{{- end }}

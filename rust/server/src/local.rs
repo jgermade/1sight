@@ -98,7 +98,7 @@ impl Running {
 }
 
 /// The image of Docker has it. There, the port has to be open for Docker to publish it, which it does only in 127.0.0.1.
-const IN_CONTAINER: &str = "ONESIGHT_IN_CONTAINER";
+pub const IN_CONTAINER: &str = "ONESIGHT_IN_CONTAINER";
 
 /// In this machine only. 0 takes any free port.
 pub async fn listen(port: u16) -> io::Result<TcpListener> {

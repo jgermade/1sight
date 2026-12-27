@@ -28,8 +28,14 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if .Values.selfUpdate.enabled }}
+      # Only to ask the updater for a version.
+      serviceAccountName: {{ include "onesight.fullname" . }}
+      automountServiceAccountToken: true
+      {{- else }}
       # It asks nothing to the cluster.
       automountServiceAccountToken: false
+      {{- end }}
       enableServiceLinks: false
       # Something has to collect the processes that Chromium leaves, as --init does in Docker.
       shareProcessNamespace: true
@@ -40,6 +46,16 @@ spec:
           image: {{ include "onesight.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args: ["/designs", "--serve", "--url", "https://{{ include "onesight.domain" . }}", "--port", "4310"]
+          {{- if or .Values.selfUpdate.enabled (not .Values.updateCheck) }}
+          env:
+            {{- if not .Values.updateCheck }}
+            - {name: ONESIGHT_UPDATE_CHECK, value: "off"}
+            {{- end }}
+            {{- if .Values.selfUpdate.enabled }}
+            - {name: ONESIGHT_UPDATE_NAMESPACE, value: {{ .Release.Namespace | quote }}}
+            - {name: ONESIGHT_UPDATE_NAME, value: {{ include "onesight.updaterName" . | quote }}}
+            {{- end }}
+          {{- end }}
           ports:
             - name: http
               containerPort: 4310

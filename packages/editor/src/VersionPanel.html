@@ -1,0 +1,84 @@
+<!-- The version of the server, and how it gets the next one. -->
+<script :setup lang="ts">
+  const { ask } = await import('./api')
+
+  interface Found {
+    readonly version: string
+    readonly newer: string | null
+    readonly notes: string | null
+    readonly isChecked: boolean
+    readonly canInstall: boolean
+    readonly command: string
+    readonly progress: { readonly version: string; readonly phase: 'waiting' | 'running' | 'done' | 'failed'; readonly message: string } | null
+    readonly problem: string | null
+  }
+  let found: Found | undefined
+  /** The one that this page was made with. */
+  let first: string | undefined
+  let problem: string | undefined
+  let isBusy = false
+  let isAway = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let isGone = false
+  $: isGoing = isAway || found?.progress?.phase === 'waiting' || found?.progress?.phase === 'running'
+
+  /** While it is updated, the server is not there for some seconds. */
+  const look = async (isAsked = false): Promise<void> => {
+    clearTimeout(timer)
+    try {
+      const now = await ask<Found>(`api/accounts/version${isAsked ? '?check' : ''}`)
+      isAway = false
+      // The page is of the version before.
+      if (first !== undefined && now.version !== first) return location.reload()
+      first = now.version
+      found = now
+      problem = now.problem ?? undefined
+    } catch (error) {
+      if (isGoing) isAway = true
+      else problem = (error as Error).message
+    }
+    if (isGoing && !isGone) timer = setTimeout(look, 3000)
+  }
+  const attempt = async (act: () => Promise<unknown>): Promise<void> => {
+    if (isBusy) return
+    isBusy = true
+    problem = undefined
+    try {
+      await act()
+    } catch (error) {
+      problem = (error as Error).message
+    } finally {
+      isBusy = false
+    }
+  }
+  const install = (version: string) => attempt(async () => {
+    await ask('api/accounts/version/install', { version })
+    await look()
+  })
+
+  $attached(() => void look())
+  $detached(() => {
+    isGone = true
+    clearTimeout(timer)
+  })
+</script>
+
+<section aria-label="Version">
+  <h3>Version</h3>
+  <p :if="problem" class="alert" role="alert">{{ problem }}</p>
+  <div :if="found" class="person">
+    <span>1sight {{ found.version }}
+      <small :if="isGoing" role="status">{{ isAway ? 'It is starting again.' : `${found.progress?.version}: ${found.progress?.message}` }}</small>
+      <small :elseif="found.newer">{{ found.newer }} is out. <a :href="found.notes" target="_blank" rel="noopener">What is new</a></small>
+      <small :elseif="found.isChecked">You have the last one that is known.</small>
+      <small :else>It does not look for new versions.</small>
+    </span>
+    <button :if="found.newer && found.canInstall" type="button" class="action primary" :disabled="isBusy || isGoing" @click="install(found.newer)">Update to {{ found.newer }}</button>
+    <button :elseif="found.isChecked && !found.newer" type="button" class="action" :disabled="isBusy" @click="attempt(() => look(true))">Look now</button>
+  </div>
+  <p :if="found?.progress?.phase === 'failed' && !isGoing" class="alert" role="alert">{{ found.progress.message }}</p>
+  <div :if="found?.newer && !found.canInstall">
+    <p class="hint">To update it, where it is installed:</p>
+    <code class="command">{{ found.command }}</code>
+  </div>
+</section>

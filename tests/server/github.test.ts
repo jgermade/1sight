@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
+import { Browser } from './browser.js'
 import { FakeGitHub } from './github.js'
 import { freePort, MailBox } from './mail.js'
 import type { RunningServer } from './rust.js'
@@ -57,34 +58,14 @@ afterEach(async () => {
   await rm(folder, { recursive: true })
 })
 
-class Person {
-  cookie = ''
-  constructor(readonly email: string) {}
-  async ask(path: string, body?: unknown): Promise<{ status: number; json: any; text: string; headers: Headers }> {
-    const response = await fetch(server.url + path, {
-      redirect: 'manual', headers: { ...(this.cookie && { Cookie: this.cookie }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
-      ...(body !== undefined && { method: 'POST', body: JSON.stringify(body) }),
-    })
-    const cookie = response.headers.get('set-cookie')
-    if (cookie) this.cookie = cookie.split(';')[0]!
-    const text = await response.text()
-    return { status: response.status, text, headers: response.headers, json: /^[{[]/.test(text) ? JSON.parse(text) : undefined }
-  }
+class Person extends Browser {
+  constructor(email: string) { super(email, () => server.url, box) }
 }
-async function setUp(): Promise<Person> {
-  const ana = new Person('ana@example.com')
-  const mail = { host: '127.0.0.1', port: box.port, from: 'onesight@example.com', tls: 'none' }
-  await ana.ask('api/account/setup', { token: server.code, email: ana.email, mail })
-  expect((await ana.ask('api/account/setup/code', { token: server.code, code: await box.code(ana.email) })).status).toBe(200)
-  return ana
-}
+const setUp = (): Promise<Person> => new Person('ana@example.com').setUp(server.code)
 async function invite(by: Person, email: string, role: string): Promise<Person> {
   await by.ask('api/people', { project: 'acme', email, role })
   await box.next(email)
-  const person = new Person(email)
-  await person.ask('api/account/code', { email })
-  await person.ask('api/account/enter', { email, code: await box.code(email) })
-  return person
+  return new Person(email).enter()
 }
 const API = 'acme/apps/web/-/api/github'
 const place = { repository: 'acme/site', branch: '', target: 'react', to: 'src/design', pages: null, public: 'public' }
@@ -283,7 +264,7 @@ it('works with an app of GitHub that an administrator makes', async () => {
   const olga = await invite(ana, 'olga@example.com', 'owner')
   expect(await olga.ask('api/accounts/github', {})).toMatchObject({ status: 403 })
   expect(await ana.ask('api/accounts/github', { organization: 'a/b' })).toMatchObject({ status: 400 })
-  const { address, manifest } = (await ana.ask('api/accounts/github', { organization: 'acme' })).json
+  const { address, manifest } = (await ana.confirming('api/accounts/github', { organization: 'acme' })).json
   expect(address).toMatch(/^https:\/\/github\.com\/organizations\/acme\/settings\/apps\/new\?state=[\w-]{43}$/)
   const own = server.url.slice(0, -1)
   expect(JSON.parse(manifest)).toMatchObject({ redirect_url: `${own}/api/accounts/github/made`, public: false, default_permissions: { contents: 'write', pull_requests: 'write' } })
@@ -313,7 +294,7 @@ it('works with an app of GitHub that an administrator makes', async () => {
   // For that repository and no other.
   expect(github.asked.filter(({ path }) => path.endsWith('/access_tokens')).at(-1)!.body).toEqual({ repositories: ['site'] })
 
-  await ana.ask('api/accounts/github/remove', {})
+  await ana.confirming('api/accounts/github/remove', {})
   expect((await olga.ask(`${API}/publish`, {})).json.error).toContain('no app of GitHub any more')
 })
 

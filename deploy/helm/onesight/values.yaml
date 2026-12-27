@@ -58,6 +58,20 @@ securityContext:
   capabilities:
     drop: [ALL]
 
+# Tells the administrators that there is a new version. It asks GitHub twice a day, if one of them looks.
+updateCheck: true
+# Lets the administrators install it from Server. Another pod checks who signed the chart and runs helm upgrade, with an account that can write everything
+# of this namespace, its Secrets too: give 1sight a namespace of its own. If Argo CD or Flux installed it, leave it off.
+selfUpdate:
+  enabled: false
+  # The signature is always the one of the releases of 1sight, so it can only be a copy of them.
+  chart: ghcr.io/jgermade/charts/onesight
+  # Variables for the updater, for example HTTPS_PROXY.
+  env: []
+  resources:
+    requests: {cpu: 5m, memory: 16Mi}
+    limits: {memory: 512Mi}
+
 podAnnotations: {}
 podLabels: {}
 nodeSelector: {}

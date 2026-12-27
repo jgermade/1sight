@@ -17,6 +17,15 @@ export async function enterWithPasskey(isOffer: boolean, signal: AbortSignal): P
   return true
 }
 
+/** Confirms what was asked. `false` if the person did not choose one. */
+export async function confirmWithPasskey(id: string): Promise<boolean> {
+  const { options } = await ask<{ options: PublicKeyCredentialRequestOptionsJSON }>('api/account/confirm/start', { id, by: 'passkey' })
+  const credential = await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options) }).catch(unlessClosed)
+  if (!credential) return false
+  await ask('api/account/confirm', { id, credential: (credential as PublicKeyCredential).toJSON() })
+  return true
+}
+
 /** `false` if the person did not go on. */
 export async function addPasskey(name: string): Promise<boolean> {
   const { id, options } = await ask<Ceremony<PublicKeyCredentialCreationOptionsJSON>>('api/account/passkeys/start', {})

@@ -45,10 +45,10 @@ export class MailBox {
     return new Promise((done) => { this.server!.close(() => done()) })
   }
 
-  /** The next one for somebody, which is taken from the box. */
-  async next(to: string): Promise<string> {
+  /** The next one for somebody, or the next with a text in it. It is taken from the box. */
+  async next(to: string, text = ''): Promise<string> {
     for (let tries = 0; tries < 200; tries++) {
-      const at = this.received.findIndex((mail) => mail.to === to)
+      const at = this.received.findIndex((mail) => mail.to === to && mail.text.includes(text))
       if (at >= 0) return this.received.splice(at, 1)[0]!.text
       await new Promise((done) => setTimeout(done, 20))
     }
@@ -56,6 +56,10 @@ export class MailBox {
   }
   async code(to: string): Promise<string> {
     return /^(\d{6}) is your code to enter/m.exec(await this.next(to))![1]!
+  }
+  /** The code for an administrator to confirm something. */
+  async confirmation(to: string): Promise<string> {
+    return /^(\d{6}) is your code to confirm/m.exec(await this.next(to, 'is your code to confirm'))![1]!
   }
 }
 
