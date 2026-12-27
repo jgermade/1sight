@@ -286,7 +286,7 @@ marks those components. "Inside", in the panel of a view, puts one that is alrea
 
 "Components", again or with "All" in the trail, shows every component on the canvas with its own size (`BoardView.html`), and a click opens it.
 "Structure" opens the map of the views. Pulling from the point of an event to a view connects them, and to an empty place makes a new view. From the point of a view,
-it asks which event. What nothing takes to from the first view is marked, and counted at the top. The panel of a view has its title, its description and its address, which can be one for each language, what its events do and
+it asks which event. What is in most of the views, such as the header, tells its links once in a card of its own, the events that only change the view are folded, and the arrows back are only shown for the view under the pointer or chosen (`mapOf` and `arrowsOf` in `flow.ts`). What nothing takes to from the first view is marked, and counted at the top. The panel of a view has its title, its description and its address, which can be one for each language, what its events do and
 where its props come from. "Go to", in the panel of an element, connects it: a link gets `view`, and a button an event of the view. A component inserted in a view brings the
 props that it needs, with its example, and its events. "Try" goes through the app with the examples as data: the user's code does not run, and nothing is saved.
 

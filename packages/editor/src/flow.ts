@@ -1,4 +1,4 @@
-import type { CompiledProject, ElementNode, NodePath, Fixture, Flow, Member, ModelNode, Operation, Prop, Type, ViewAction, ViewSettings } from '@onesight/core'
+import type { CompiledProject, ElementNode, NodePath, Fixture, Flow, FlowStep, Member, ModelNode, Operation, Prop, Type, ViewAction, ViewSettings } from '@onesight/core'
 import { getAttribute, isAssignable } from '@onesight/core'
 
 /** The argument of an event, as `views.json` writes it. */
@@ -115,6 +115,8 @@ export function describeAction(action: ViewAction | undefined): string {
 
 export const CARD = { width: 220, head: 172, row: 28, foot: 10 } as const
 const GAP = { x: 130, y: 36, margin: 32 } as const
+/** A column can always have this. */
+const TALL = 800
 
 export interface MapRow {
   readonly key: string
@@ -123,6 +125,8 @@ export interface MapRow {
   /** What it does, to tell it. */
   readonly does: string
   readonly to?: string
+  /** It has the ones that change only what the view shows, behind it or after it. */
+  readonly isFold?: boolean
 }
 export interface MapCard {
   readonly view: string
@@ -134,54 +138,116 @@ export interface MapCard {
   readonly y: number
   readonly height: number
 }
+/** What almost every view links to, told once: the header, the footer. */
+export interface SharedLinks {
+  readonly component: string
+  readonly to: readonly string[]
+  /** How many views have it. */
+  readonly count: number
+}
+export interface MapShared { readonly groups: readonly SharedLinks[]; readonly x: number; readonly y: number; readonly height: number }
 
-/** Each view in the column of how far it is from the first one. What nothing takes to goes at the end. */
-export function mapOf(project: CompiledProject): { cards: MapCard[]; width: number; height: number } {
+/** Two in each line, under the name of their component. */
+export const SHARED = { head: 40, name: 26, line: 30, foot: 12 } as const
+
+/** The links of the components that are in most of the views. */
+export function sharedLinks(flow: readonly Flow[]): SharedLinks[] {
+  const found = new Map<string, { views: Set<string>; to: Map<string, number> }>()
+  for (const { view, to } of flow) {
+    for (const { view: target, linkIn } of to) {
+      if (linkIn === undefined || linkIn === view) continue
+      const one = found.get(linkIn) ?? { views: new Set(), to: new Map() }
+      if (!found.has(linkIn)) found.set(linkIn, one)
+      if (!one.views.has(`${view} ${target}`)) one.to.set(target, (one.to.get(target) ?? 0) + 1)
+      one.views.add(`${view} ${target}`)
+    }
+  }
+  const isMost = (count: number): boolean => count >= 3 && count > flow.length / 2
+  return [...found].flatMap(([component, { to }]) => {
+    const most = [...to].filter(([, count]) => isMost(count))
+    return most.length === 0 ? [] : [{ component, to: most.map(([target]) => target), count: Math.max(...most.map(([, count]) => count)) }]
+  })
+}
+
+/**
+ * Each view in the column of how far it is from the first one, by its own links. The ones that only what is shared takes to go
+ * together after them, and what nothing takes to goes at the end.
+ */
+export function mapOf(project: CompiledProject, opened: readonly string[] = []): { cards: MapCard[]; shared: MapShared | undefined; width: number; height: number } {
   const { flow } = project
   const names = flow.map(({ view }) => view).sort()
   const start = project.views.start ?? names[0]
   const byName = new Map(flow.map((item) => [item.view, item]))
+  const groups = sharedLinks(flow)
+  const isShared = ({ view, linkIn }: FlowStep): boolean => groups.some(({ component, to }) => component === linkIn && to.includes(view))
+  const ownOf = (name: string): FlowStep[] => byName.get(name)!.to.filter((step) => step.view !== name && !isShared(step))
+  const heights = new Map(flow.map((item) => {
+    const rows = rowsOf(project, item.view, ownOf(item.view), opened.includes(item.view))
+    return [item.view, { rows, height: CARD.head + rows.length * CARD.row + CARD.foot }]
+  }))
+  const sharedHeight = SHARED.head + SHARED.foot + groups.reduce((sum, { to }) => sum + SHARED.name + Math.ceil(to.length / 2) * SHARED.line, 0)
+
   const columns: string[][] = []
   const seen = new Set<string>()
-  const spread = (first: readonly string[]): void => {
-    let next = first.filter((name) => byName.has(name) && !seen.has(name))
-    while (next.length > 0) {
-      next.forEach((name) => seen.add(name))
-      columns.push(next)
-      next = [...new Set(next.flatMap((name) => byName.get(name)!.to.map(({ view }) => view)))].filter((name) => byName.has(name) && !seen.has(name))
+  let next = start === undefined || !byName.has(start) ? [] : [start]
+  while (next.length > 0) {
+    next.forEach((name) => seen.add(name))
+    columns.push(next)
+    next = [...new Set(next.flatMap((name) => ownOf(name).map(({ view }) => view)))].filter((name) => byName.has(name) && !seen.has(name))
+  }
+  const heightOf = (column: readonly string[]): number => column.reduce((sum, name) => sum + heights.get(name)!.height + GAP.y, 0)
+  // No taller than what is there.
+  const room = Math.max(TALL, ...columns.map(heightOf))
+  for (const isReached of [true, false]) {
+    let column: string[] = []
+    for (const name of names.filter((name) => !seen.has(name) && byName.get(name)!.isReached === isReached)) {
+      if (column.length > 0 && heightOf([...column, name]) > room) column = []
+      if (column.length === 0) columns.push(column)
+      column.push(name)
     }
   }
-  if (start !== undefined) spread([start])
-  const rest = names.filter((name) => !seen.has(name))
-  if (rest.length > 0) columns.push(rest)
 
   const cards = columns.flatMap((column, index) => {
     let y: number = GAP.margin
     return column.map((view): MapCard => {
-      const item = byName.get(view)!
-      const rows = rowsOf(project, item)
-      const height = CARD.head + rows.length * CARD.row + CARD.foot
-      const card = { view, address: item.address, rows, isReached: item.isReached, isStart: view === start, x: GAP.margin + index * (CARD.width + GAP.x), y, height }
-      y += height + GAP.y
+      const { address, isReached } = byName.get(view)!
+      const card = { view, address, isReached, isStart: view === start, x: GAP.margin + index * (CARD.width + GAP.x), y, ...heights.get(view)! }
+      y += card.height + GAP.y
       return card
     })
   })
+  const first = cards.filter(({ x }) => x === GAP.margin)
+  const shared = groups.length === 0 ? undefined : { groups, x: GAP.margin, y: Math.max(GAP.margin, ...first.map(({ y, height }) => y + height + GAP.y)), height: sharedHeight }
   return {
-    cards,
+    cards, shared,
     width: Math.max(0, ...cards.map(({ x }) => x + CARD.width)) + GAP.margin,
-    height: Math.max(0, ...cards.map(({ y, height }) => y + height)) + GAP.margin,
+    height: Math.max(0, ...cards.map(({ y, height }) => y + height), shared ? shared.y + shared.height : 0) + GAP.margin,
   }
 }
 
-function rowsOf(project: CompiledProject, { view, to }: Flow): MapRow[] {
+/** Its events, and a row for each view that its own links take to. */
+function rowsOf(project: CompiledProject, view: string, to: readonly FlowStep[], isOpen: boolean): MapRow[] {
   const on = settingsOf(project, view).on ?? {}
   const events = [...project.components.get(view)?.events.keys() ?? []].map((event): MapRow => {
     const action = on[event]
     return { key: `event ${event}`, label: event, event, does: describeAction(action), ...(action && 'go' in action && { to: action.go }) }
   })
-  const links = to.flatMap(({ view: target, linkIn }): MapRow[] =>
-    (linkIn === undefined ? [] : [{ key: `link ${linkIn} ${target}`, label: linkIn === view ? 'link' : `link in ${linkIn}`, does: `→ ${target}`, to: target }]))
-  return [...events, ...links]
+  const links = new Map<string, string[]>()
+  for (const { view: target, linkIn } of to) {
+    if (linkIn === undefined) continue
+    const label = linkIn === view ? 'link' : linkIn
+    const labels = links.get(target) ?? []
+    if (!labels.includes(label)) links.set(target, [...labels, label])
+  }
+  // They do not take anywhere, and the ones that do nothing yet can be connected.
+  const inside = events.filter(({ event, to }) => to === undefined && on[event!] !== undefined)
+  const hidden = inside.length > 1 ? inside : []
+  return [
+    ...events.filter((row) => !hidden.includes(row)),
+    ...[...links].map(([target, labels]): MapRow => ({ key: `link ${target}`, label: labels.join(', '), does: `→ ${target}`, to: target })),
+    ...(hidden.length > 0 ? [{ key: 'fold', label: `${hidden.length} changes in the view`, does: '', isFold: true }] : []),
+    ...(isOpen ? hidden : []),
+  ]
 }
 
 export interface Point { readonly x: number; readonly y: number }
@@ -199,13 +265,22 @@ export const looseArrow = (from: Point, to: Point): string => {
   return curve(from, to, reach, -reach)
 }
 
-export function arrowsOf(cards: readonly MapCard[]): { key: string; from: string; to: string; path: string }[] {
+export interface MapArrow {
+  readonly key: string
+  readonly from: string
+  readonly to: string
+  readonly path: string
+  /** To a view that is before. */
+  readonly isBack: boolean
+}
+
+/** One from each view to each other, from the first row that takes there. */
+export function arrowsOf(cards: readonly MapCard[]): MapArrow[] {
   const byName = new Map(cards.map((card) => [card.view, card]))
   return cards.flatMap((card) => card.rows.flatMap((row, index) => {
     const target = row.to === undefined ? undefined : byName.get(row.to)
-    if (!target || target === card) return []
-    const key = `${card.view} ${row.key}`
-    const base = { key, from: card.view, to: target.view }
+    if (!target || target === card || card.rows.findIndex(({ to }) => to === row.to) < index) return []
+    const base = { key: `${card.view} ${target.view}`, from: card.view, to: target.view, isBack: target.x < card.x }
     if (target.x > card.x) {
       const [from, to] = [rowPoint(card, index, false), { x: target.x, y: target.y + 20 }]
       const reach = (to.x - from.x) / 2

@@ -129,6 +129,31 @@ it('stays in the mode while going into a component of a view, and says it in the
   expect(await isPressed('Structure')).toBe('true')
 })
 
+it('tells the links of the header once in the map, and shows the arrows back of the view that is looked at', async () => {
+  const names = ['home', 'offers', 'legal']
+  const put = async (name: string, html: string): Promise<void> => {
+    await mkdir(join(directory, name))
+    await writeFile(join(directory, name, `${name}.html`), html)
+    await writeFile(join(directory, name, `${name}.fixtures.json`), '{ "default": { "props": {} } }\n')
+  }
+  await put('site-menu', '<template component="site-menu"><nav><a view="home">Home</a><a view="legal">Legal</a></nav></template>\n')
+  const own: Record<string, string> = { home: '<a view="offers">o</a>', offers: '<p><a view="home">h</a></p>', legal: '' }
+  for (const name of names) await put(name, `<template view="${name}"><main><site-menu></site-menu>${own[name]}</main></template>\n`)
+  await writeFile(join(directory, 'views.json'), '{ "start": "home" }\n')
+  await page.goto(`${server.url}#/structure`)
+  const shared = page.getByRole('region', { name: 'Shared links' })
+  await shared.getByRole('heading', { name: 'site-menu' }).waitFor()
+  expect(await shared.getByRole('button').allTextContents()).toEqual(['home', 'legal'])
+  expect(await card('home').getByRole('listitem').allTextContents()).toHaveLength(1)
+  await expect.poll(() => page.locator('.arrow').count()).toBe(1)
+  await card('offers').hover()
+  await expect.poll(() => page.locator('.arrow.lit').count()).toBe(2)
+  await shared.getByRole('button', { name: 'legal' }).hover()
+  await expect.poll(() => card('legal').getAttribute('class')).toContain('over')
+  await shared.getByRole('button', { name: 'legal' }).click()
+  await expect.poll(() => card('legal').getAttribute('class')).toContain('chosen')
+})
+
 /** Pulls from an event of a view to a place of the map. */
 async function pull(view: string, event: string, to: { x: number; y: number } | string): Promise<void> {
   const from = (await card(view).locator(`[data-event="${event}"]`).boundingBox())!
