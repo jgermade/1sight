@@ -161,8 +161,8 @@ ul { list-style: none; }
 
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .bar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 10px 10px 0; padding: 6px 10px 6px 7px; }
-.logo { flex: none; width: 28px; height: 28px; fill: light-dark(#262626, #ededed); }
-.logo .one { fill: light-dark(#ffffff, #1d1d1d); }
+.logo { flex: none; width: 34px; height: 24px; fill: none; stroke: light-dark(#15131f, #f7f6f2); stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; }
+.logo .one { stroke: light-dark(#5b47f5, #9d8fff); stroke-width: 13; }
 .bar h1 { font-size: 15px; font-weight: 700; }
 .field { display: flex; gap: 6px; align-items: center; color: var(--muted); }
 .field select { padding: 5px 6px; border: 0; border-radius: 7px; background: var(--surface); color: var(--text); }
