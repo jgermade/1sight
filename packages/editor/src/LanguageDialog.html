@@ -2,6 +2,8 @@
 <script :setup="{ known, isForText }: { known: readonly string[]; isForText: boolean }" lang="ts">
   const PickOne = await import('./PickOne.html')
   const { languagesWithout, nameOf, USUAL } = await import('./languages')
+  const CloseButton = await import('./CloseButton.html')
+  const { openDialog } = await import('./dialog')
 
   const all = languagesWithout([])
   const own = navigator.language.split('-')[0]
@@ -13,13 +15,13 @@
   const add = (): void => { $emit('add', { language, base: known.length > 0 ? undefined : base }) }
 
   await $mounted()
-  $self('dialog')?.showModal()
+  openDialog($self('dialog'), () => $emit('close'))
 </script>
 
-<dialog class="window small" aria-label="Add a language" @close="$emit('close')" @keydown="$event.stopPropagation()">
+<dialog class="window small" aria-label="Add a language" @keydown="$event.stopPropagation()">
   <header>
     <h2>Add a language</h2>
-    <button type="button" class="action" @click="$event.target.closest('dialog').close()">Close</button>
+    <CloseButton />
   </header>
   <form class="form" aria-label="Language" @submit.prevent="add()">
     <label :if="known.length === 0"><span>The texts are now in</span><PickOne label="The texts are now in" :now="base" :options="all" @pick="base = $event.detail" /></label>

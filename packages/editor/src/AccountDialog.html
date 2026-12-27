@@ -6,6 +6,8 @@
   const PickOne = await import('./PickOne.html')
   const { ask } = await import('./api')
   const { HAS_PASSKEYS, addPasskey } = await import('./passkeys')
+  const CloseButton = await import('./CloseButton.html')
+  const { openDialog } = await import('./dialog')
 
   interface Key { readonly id: number; readonly name: string; readonly used: number | null }
   let account: { email: string; passkeys: readonly Key[]; tokens: readonly (Key & { project: string })[] } | undefined
@@ -50,14 +52,14 @@
   const nameOf = (path: string): string => projects.find((project) => project.path === path)?.name ?? path
 
   await $mounted()
-  $self('dialog')?.showModal()
+  openDialog($self('dialog'), () => $emit('close'))
   await attempt(async () => {})
 </script>
 
-<dialog class="window" aria-label="Your account" @close="$emit('close')">
+<dialog class="window" aria-label="Your account">
   <header>
     <h2>{{ account?.email ?? 'Your account' }}</h2>
-    <span><button type="button" class="action" :disabled="isBusy" @click="leave">Leave</button> <button type="button" class="action" autofocus @click="$event.target.closest('dialog').close()">Close</button></span>
+    <span><button type="button" class="action" :disabled="isBusy" @click="leave">Leave</button> <CloseButton /></span>
   </header>
   <p :if="problem" class="alert" role="alert">{{ problem }}</p>
   <h3>Passkeys</h3>

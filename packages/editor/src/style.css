@@ -630,10 +630,9 @@ ul { list-style: none; }
 .quick-panel footer small { overflow: hidden; color: var(--muted); grid-column: 1; text-overflow: ellipsis; white-space: nowrap; }
 .quick-panel footer button { height: 28px; padding: 0 8px; background: var(--surface); grid-area: 1 / 2; }
 
-.images { width: min(860px, calc(100vw - 32px)); max-width: none; height: min(640px, calc(100vh - 32px)); max-height: none; padding: 0; border: 0; border-radius: 12px; background: var(--panel); color: var(--text); box-shadow: 0 12px 48px rgb(0 0 0 / 0.35); }
-.images::backdrop { background: rgb(24 24 24 / 0.45); }
-.images-body { display: flex; flex-direction: column; box-sizing: border-box; height: 100%; }
-.images header { display: flex; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.window.images { display: flex; flex-direction: column; width: min(860px, calc(100vw - 32px)); max-width: none; height: min(640px, calc(100dvh - var(--window-top) - 16px)); padding: 0; overflow: hidden; }
+.window.images:not([open]) { display: none; }
+.window.images > header { margin: 0; padding-inline: 24px 16px; border-bottom: 1px solid var(--line); }
 .images header input[type='search'] { flex: 1; min-width: 0; padding: 6px 10px; border: 0; border-radius: 7px; background: var(--surface); }
 .images .action { display: inline-flex; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); cursor: pointer; }
 .images .action:focus-within { outline: 2px solid var(--accent); }
@@ -756,9 +755,18 @@ a.home-link:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
 .login .wide { width: 100%; }
 :is(.login, .window) .hint { color: var(--muted); }
 :is(.login, .window) .alert { margin: 0 0 14px; box-shadow: none; }
-.window { box-sizing: border-box; width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 22px 24px 24px; overflow: auto; border: 0; border-radius: 16px; background: var(--panel); color: var(--text); box-shadow: 0 12px 48px rgb(0 0 0 / 0.35); }
+/* Its header is always in the same place, whatever is under it, and stays there while the rest moves. */
+.window { --window-top: clamp(16px, 10dvh, 96px); box-sizing: border-box; width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - var(--window-top) - 16px); margin: var(--window-top) auto auto; padding: 0 24px 24px; overflow: auto; border: 0; border-radius: 16px; background: var(--panel); color: var(--text); box-shadow: 0 12px 48px rgb(0 0 0 / 0.35); }
 .window::backdrop { background: rgb(24 24 24 / 0.45); }
-.window > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.window > header { position: sticky; z-index: 1; top: 0; display: flex; box-sizing: border-box; flex: none; align-items: center; gap: 8px; height: 64px; margin: 0 -24px 4px; padding: 0 16px 0 24px; border-radius: 16px 16px 0 0; background: var(--panel); }
+.window > header h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.window, .window::backdrop { opacity: 0; transition: opacity 0.16s ease-out, translate 0.16s ease-out, scale 0.16s ease-out, display 0.16s allow-discrete, overlay 0.16s allow-discrete; }
+.window { translate: 0 -10px; scale: 0.98; }
+.window[open], .window[open]::backdrop { opacity: 1; translate: none; scale: none; }
+@starting-style { .window[open], .window[open]::backdrop { opacity: 0; } .window[open] { translate: 0 -10px; scale: 0.98; } }
+@media (prefers-reduced-motion: reduce) { .window, .window::backdrop { transition: none; } }
+.closes { display: grid; flex: none; width: 32px; height: 32px; padding: 0; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.closes:hover { background: var(--surface); color: var(--text); }
 .window h2 { font-size: 18px; }
 .window h3 { margin: 24px 0 4px; font-size: 14px; }
 .window .hint { margin: 0 0 10px; }

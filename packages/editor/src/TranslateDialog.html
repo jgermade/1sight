@@ -4,6 +4,8 @@
 
   const ValueField = await import('./ValueField.html')
   const { keyOf, nameOf } = await import('./languages')
+  const CloseButton = await import('./CloseButton.html')
+  const { openDialog } = await import('./dialog')
 
   $: rows = $raw(texts.map((text) => ({ ...text, id: keyOf(text) })))
 
@@ -19,14 +21,14 @@
   }
 
   await $mounted()
-  $self('dialog')?.showModal()
+  openDialog($self('dialog'), () => $emit('close'))
   $self('textarea')?.focus()
 </script>
 
-<dialog class="window texts" :aria-label="`Translate to ${nameOf(language)}`" @close="$emit('close')" @keydown.capture="onKeydown">
+<dialog class="window texts" :aria-label="`Translate to ${nameOf(language)}`" @keydown.capture="onKeydown">
   <header>
     <h2>{{ nameOf(base) }} → {{ nameOf(language) }}</h2>
-    <button type="button" class="action" @click="$event.target.closest('dialog').close()">Close</button>
+    <CloseButton />
   </header>
   <p :if="problem" class="alert" role="alert">{{ problem }}</p>
   <p class="hint" role="status">{{ rows.length === 0 ? 'Everything is translated.' : `${rows.length} to translate. Enter goes to the next one.` }}</p>

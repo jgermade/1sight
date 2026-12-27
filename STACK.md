@@ -321,6 +321,7 @@ and underlined. While one is written, in the canvas or in the panel, the origina
 for each. "Add a language…" is in the same dropdown. "Translate this text" moves what is written in a component to the files of texts, and
 connects it through everything that uses the component, up to the views. In the MCP server: `read_pending`, `translate`, `add_language` and `make_translatable`.
 
+A dialog is a `<dialog class="window">` with a `header`, always at the same height, and `openDialog` of `dialog.ts` opens it: a click out of it closes it, and it goes when its animation ends. `CloseButton.html` is its X.
 Every list to choose from in the editor is `PickOne.html`, which draws its options with `<selectedcontent>` and is a normal `<select>` where the browser does not know it.
 
 "Chart" in "Insert" draws the first list of numbers that the component has, or takes one as an example. Its panel has the kind, which data it

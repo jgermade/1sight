@@ -5,6 +5,8 @@
   const AppIcon = await import('./AppIcon.html')
   const MailFields = await import('./MailFields.html')
   const { ask, mailIn } = await import('./api')
+  const CloseButton = await import('./CloseButton.html')
+  const { openDialog } = await import('./dialog')
 
   interface Account { readonly email: string; readonly isAdmin: boolean; readonly projects: readonly string[] }
   let accounts: readonly Account[] = []
@@ -48,14 +50,14 @@
   }
 
   await $mounted()
-  $self('dialog')?.showModal()
+  openDialog($self('dialog'), () => $emit('close'))
   await attempt(async () => {})
 </script>
 
-<dialog class="window" aria-label="Server" @close="$emit('close')">
+<dialog class="window" aria-label="Server">
   <header>
     <h2>Server</h2>
-    <button type="button" class="action" autofocus @click="$event.target.closest('dialog').close()">Close</button>
+    <CloseButton />
   </header>
   <p :if="problem" class="alert" role="alert">{{ problem }}</p>
   <p class="hint">The owners of a project add its people, and with that they have an account. Administrators create the projects and can enter in all of them.</p>

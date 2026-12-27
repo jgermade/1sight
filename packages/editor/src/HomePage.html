@@ -6,8 +6,10 @@
   const ComponentThumb = await import('./ComponentThumb.html')
   const EntryForm = await import('./EntryForm.html')
   const AccountDialog = await import('./AccountDialog.html')
+  const NamingDialog = await import('./NamingDialog.html')
   const PeopleDialog = await import('./PeopleDialog.html')
   const ServerDialog = await import('./ServerDialog.html')
+  const { closeDialog } = await import('./dialog')
   const { leftOut } = await import('./api')
   const { filesOf, lookOf } = await import('./entries')
 
@@ -22,6 +24,10 @@
   /** What is being named: a project, or a brand or an app (of the brand with this path, `null` for none) in one. */
   let naming: { kind: 'project' } | { kind: 'brand'; project: string } | { kind: 'app'; project: string; brand: string | null } | undefined
   let isBusy = false
+  /** In a dialog, which has its own place for what goes wrong. */
+  $: asked = naming?.kind === 'brand' ? { kind: naming.kind, placeholder: projects?.find(({ path }) => path === (naming as { project: string }).project)?.name ?? '' }
+    : naming?.kind === 'project' && projects?.length !== 0 ? { kind: naming.kind, placeholder: 'Acme' }
+    : undefined
   /** The kind and the path of what is getting another name. */
   let renaming: string | undefined
   /** What was deleted last, which can come back. */
@@ -91,6 +97,7 @@
     const created = await send('api/home/create', { ...naming, name })
     if (!created) return
     if (created.url) return location.assign(created.url)
+    closeDialog()
     naming = undefined
     await load()
   }
@@ -140,7 +147,7 @@
     <button :if="account" type="button" class="action" @click="dialog = 'account'"><AppIcon name="person" />{{ account.email }}</button>
     <button :if="!account || account.isAdmin" type="button" class="action" @click="naming = { kind: 'project' }"><AppIcon name="plus" />New project</button>
   </header>
-  <p :if="problem" class="alert" role="alert">{{ problem }}</p>
+  <p :if="problem && !asked" class="alert" role="alert">{{ problem }}</p>
   <div :if="removed" class="alert notice dismissible" role="status">
     <span><b>{{ removed.name }}</b> is in the trash (<code>.onesight/trash</code>).</span>
     <button type="button" :disabled="isBusy" @click="restore">Undo</button>
@@ -150,8 +157,8 @@
     <h2>There is no project for you yet</h2>
     <p>Ask an owner of one to add {{ account.email }}.</p>
   </section>
-  <section :elseif="naming?.kind === 'project' || projects?.length === 0" class="home-new">
-    <h2>{{ projects?.length === 0 ? 'What is your first project called?' : 'What is the project called?' }}</h2>
+  <section :elseif="projects?.length === 0" class="home-new">
+    <h2>What is your first project called?</h2>
     <p>A project has one or more brands, and the apps that use them: a website, a shop, a panel.</p>
     <EntryForm label="New project" placeholder="Acme" @create="naming = { kind: 'project' }, create($event.detail)" @cancel="naming = undefined" />
   </section>
@@ -168,11 +175,6 @@
         <button :if="project.role === 'owner' && project.path !== ''" type="button" class="action people-of" @click="dialog = project"><AppIcon name="people" />People<span class="unseen"> of {{ project.name }}</span></button>
         <button type="button" class="action" @click="naming = { kind: 'brand', project: project.path }"><AppIcon name="brand" />New brand<span class="unseen"> of {{ project.name }}</span></button>
       </header>
-      <section :if="naming?.kind === 'brand' && naming.project === project.path" class="home-new">
-        <h3>What is the brand called?</h3>
-        <p>Its colors, fonts, logos and components are for all the apps that use it.</p>
-        <EntryForm label="New brand" :placeholder="project.name" @create="create($event.detail)" @cancel="naming = undefined" />
-      </section>
       <section :each="group in groups" :key="group.brand?.path ?? ' '" :with="group" class="home-group" :aria-label="brand?.name ?? 'Apps without a brand'">
         <header :if="brand" class="home-brand">
           <span class="home-logo">
@@ -209,6 +211,14 @@
       </section>
     </section>
   </main>
+  <NamingDialog
+    :if="asked"
+    :kind="asked.kind"
+    :placeholder="asked.placeholder"
+    :problem="problem"
+    @create="create($event.detail)"
+    @close="naming = undefined, problem = undefined"
+  />
   <AccountDialog :if="dialog === 'account'" :projects="projects" :entries="entries" @close="dialog = undefined" />
   <ServerDialog :elseif="dialog === 'server'" @close="dialog = undefined" />
   <PeopleDialog :elseif="dialog" :project="dialog" :own="account?.email" @close="dialog = undefined, load()" />

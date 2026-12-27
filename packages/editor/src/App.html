@@ -30,6 +30,7 @@
   const ImagePicker = await import('./ImagePicker.html')
   const LanguageDialog = await import('./LanguageDialog.html')
   const TranslateDialog = await import('./TranslateDialog.html')
+  const { closeDialog } = await import('./dialog')
   const InsertPanel = await import('./InsertPanel.html')
   const AddPanel = await import('./AddPanel.html')
   const { dataItem, dataToAdd, partsOf, newText } = await import('./adding')
@@ -190,10 +191,10 @@
   const saveLanguage = async (change: { language: string; base?: string | undefined }): Promise<void> => {
     const text = addingLanguage?.text
     const saved = await addLanguage(change)
-    if (saved === undefined) return void (addingLanguage = undefined)
+    if (saved === undefined) return closeDialog()
     if (text && component.value) await makeTranslatable(component.value, text)
     $batch(() => {
-      addingLanguage = undefined
+      closeDialog()
       wantedLanguage = change.language
     })
   }
@@ -813,12 +814,9 @@
   const pickBackground = ({ current, use }: { current: string | undefined; use: (src: string) => void }): void => {
     picking = $raw({ current, use: ({ src }: Choice) => use(src) })
   }
-  const closeImages = (): void => {
-    picking = undefined
-  }
   const useImage = (choice: Choice): void => {
     const use = picking?.use
-    closeImages()
+    closeDialog()
     void use?.(choice)
   }
 
@@ -881,7 +879,7 @@
     const { current, use } = picking ?? { current: currentImage.value, use: setImage }
     const choice = await saveImage(file, current)
     // A problem is told in the page, under the dialog.
-    closeImages()
+    closeDialog()
     if (choice && selected === id && component.value === name) await use(choice)
   }
   /** A file from outside, on an image or between other elements. */

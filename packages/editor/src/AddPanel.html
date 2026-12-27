@@ -25,6 +25,7 @@
   }
   type Item = Dragged & { readonly key: string; readonly detail: string; readonly uses?: readonly string[] }
 
+  const CloseButton = await import('./CloseButton.html')
   const AppIcon = await import('./AppIcon.html')
   const ComponentThumb = await import('./ComponentThumb.html')
   const { iconOfTag } = await import('./icons')
@@ -106,7 +107,7 @@
   <header>
     <span class="target">{{ target }}</span>
     <button :if="other" type="button" class="action" @click="$emit('turn')">{{ other }}</button>
-    <button type="button" class="action" aria-label="Close" title="Close (Escape)" @click="$emit('close')">×</button>
+    <CloseButton @close="$emit('close')" />
   </header>
   <input type="search" placeholder="Find, or name a new text" aria-label="Find what to add" autocomplete="off" :value="search" @input="search = $event.target.value">
   <p :if="problem" class="problem" role="alert">{{ problem }}</p>
