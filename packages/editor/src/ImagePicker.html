@@ -10,6 +10,8 @@
   const AppIcon = await import('./AppIcon.html')
   const { addressOf } = await import('./address')
   const { choiceOf, groupImages, sizeOf } = await import('./images')
+  const CloseButton = await import('./CloseButton.html')
+  const { openDialog } = await import('./dialog')
 
   let images: readonly SiteImage[] | undefined
   let problem: string | undefined
@@ -48,15 +50,10 @@
     const file = event.dataTransfer?.files[0]
     if (file) $emit('file', file)
   }
-  const onClick = (event: MouseEvent): void => {
-    // The space around it.
-    const dialog = event.currentTarget as HTMLDialogElement
-    if (event.target === dialog) dialog.close()
-  }
   const weight = (bytes: number): string => (bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`)
 
   await $mounted()
-  $self('dialog')?.showModal()
+  openDialog($self('dialog'), () => $emit('close'))
   try {
     const response = await fetch('api/images')
     if (!response.ok) throw new Error(response.statusText)
@@ -67,24 +64,23 @@
 </script>
 
 <!-- Its keys are not for the selected element. -->
-<dialog class="images" aria-label="Choose an image" @close="$emit('close')" @keydown="$event.stopPropagation()" @click="onClick" @dragover="$event.preventDefault()" @drop="onDrop">
-  <div class="images-body">
-    <header>
-      <input type="search" aria-label="Find an image" placeholder="Find" autofocus :value="search" @input="search = $event.target.value">
-      <label class="action">{{ isBusy ? 'Adding…' : 'Add a file' }}<input type="file" accept="image/*" :disabled="isBusy" @change="onFile"></label>
-      <button type="button" class="action" @click="$event.target.closest('dialog').close()">Close</button>
-    </header>
-    <p :if="problem" class="problem" role="alert">{{ problem }}</p>
-    <ul aria-label="Images">
-      <li :each="group in groups" :key="group.url">
-        <button type="button" :aria-pressed="isCurrent(group)" :aria-label="group.name" :title="group.name" :disabled="isBusy" @click="choose(group)">
-          <span class="thumb"><img :src="addressOf(group.url)" alt="" loading="lazy" @load="onLoad($event, group.url)"></span>
-          <span class="name"><AppIcon :if="group.isOfBrand" name="brand" />{{ group.name.split('/').at(-1) }}</span>
-          <small>{{ dimensions[group.url] }} · {{ weight(group.bytes) }}{{ group.sizes.length > 1 ? ` · ${group.sizes.length} sizes` : '' }}</small>
-        </button>
-      </li>
-    </ul>
-    <p :if="images && groups.length === 0" class="note">{{ images.length === 0 ? 'The site has no images yet.' : 'No image has that name.' }}</p>
-    <p class="hint">You can also drop a file here, or on the canvas. A heavy photo is saved as WebP in two sizes.</p>
-  </div>
+<dialog class="window images" aria-label="Choose an image" @keydown="$event.stopPropagation()" @dragover="$event.preventDefault()" @drop="onDrop">
+  <header>
+    <h2>Images</h2>
+    <input type="search" aria-label="Find an image" placeholder="Find" autofocus :value="search" @input="search = $event.target.value">
+    <label class="action">{{ isBusy ? 'Adding…' : 'Add a file' }}<input type="file" accept="image/*" :disabled="isBusy" @change="onFile"></label>
+    <CloseButton />
+  </header>
+  <p :if="problem" class="problem" role="alert">{{ problem }}</p>
+  <ul aria-label="Images">
+    <li :each="group in groups" :key="group.url">
+      <button type="button" :aria-pressed="isCurrent(group)" :aria-label="group.name" :title="group.name" :disabled="isBusy" @click="choose(group)">
+        <span class="thumb"><img :src="addressOf(group.url)" alt="" loading="lazy" @load="onLoad($event, group.url)"></span>
+        <span class="name"><AppIcon :if="group.isOfBrand" name="brand" />{{ group.name.split('/').at(-1) }}</span>
+        <small>{{ dimensions[group.url] }} · {{ weight(group.bytes) }}{{ group.sizes.length > 1 ? ` · ${group.sizes.length} sizes` : '' }}</small>
+      </button>
+    </li>
+  </ul>
+  <p :if="images && groups.length === 0" class="note">{{ images.length === 0 ? 'The site has no images yet.' : 'No image has that name.' }}</p>
+  <p class="hint">You can also drop a file here, or on the canvas. A heavy photo is saved as WebP in two sizes.</p>
 </dialog>

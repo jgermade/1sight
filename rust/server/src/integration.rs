@@ -1,10 +1,12 @@
 //! How the design goes to a site: the exports of `onesight.json`, and the code that the views ask of the user.
 
+use std::collections::HashMap;
 use std::io;
 use std::path::Path;
 
 use onesight_core::json::{print_json, quote};
-use onesight_core::model::{compile_project, pascal_case};
+use onesight_core::model::{CompiledProject, compile_project, pascal_case};
+use onesight_core::project::ProjectSource;
 use onesight_export::Target;
 use onesight_export::pages::{Page, SHARED_CODE, UNFINISHED, asked_by, pages_of, starter};
 use serde::Serialize;
@@ -38,6 +40,8 @@ pub struct Offered {
 pub struct Exporting {
     pub target: Target,
     pub settings: ExportSettings,
+    /// Whether there is a place for the code of the user.
+    pub has_place: bool,
     /// What is lost or missing, and what is wrong.
     pub notes: Vec<String>,
     pub views: Vec<ViewCode>,
@@ -52,6 +56,19 @@ pub struct CodeFile {
     pub exists: bool,
     /// onesight began it, and it is as it was in what matters.
     pub is_unfinished: bool,
+    /// It goes to the repository with the next pull request.
+    pub is_waiting: bool,
+}
+
+/// The code of the user that is in a repository of GitHub, for a design that is not exported to a directory.
+pub struct Repository {
+    pub target: Target,
+    /// Where the code is in it.
+    pub to: String,
+    /// By their path from there.
+    pub files: HashMap<String, String>,
+    /// The ones that go with the next pull request.
+    pub waiting: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -68,31 +85,36 @@ pub struct ViewCode {
 }
 
 /// What `onesight.json` exports, as it is now. It writes the export first, so what it says is of today.
-pub fn exports_of(directory: &Path) -> io::Result<Integration> {
+pub fn exports_of(directory: &Path, repository: Option<&Repository>) -> io::Result<Integration> {
     let exported = export_to_site(directory)?;
     let loaded = load_settings(directory)?;
     let source = load_layers(directory)?.project;
     let project = compile_project(&source).ok();
     let mut targets = Vec::new();
     for (target, settings) in loaded.settings.export {
-        let output = resolve(directory, &settings.to);
-        let file_at = |path: &Path| -> (CodeFile, String) {
-            let text = std::fs::read_to_string(path).ok();
-            let file = CodeFile {
-                file: relative(&loaded.root, path),
-                exists: text.is_some(),
-                is_unfinished: text.as_ref().is_some_and(|text| text.contains(UNFINISHED)),
+        let output = settings.to.as_ref().map(|to| resolve(directory, to));
+        let repository = repository.filter(|repository| output.is_none() && repository.target == target);
+        let file_at = |name: &str| -> (CodeFile, String) {
+            let (file, text, is_waiting) = match (&output, repository) {
+                (Some(output), _) => (relative(&loaded.root, &output.join(name)), std::fs::read_to_string(output.join(name)).ok(), false),
+                (None, Some(repository)) => {
+                    let text = repository.files.get(name).cloned();
+                    let is_waiting = text.is_none() && repository.waiting.iter().any(|waiting| waiting == name);
+                    (format!("{}/{name}", repository.to), text, is_waiting)
+                }
+                (None, None) => (name.into(), None, false),
             };
-            (file, text.unwrap_or_default())
+            let is_unfinished = text.as_ref().is_some_and(|text| text.contains(UNFINISHED));
+            (CodeFile { file, exists: text.is_some(), is_unfinished, is_waiting }, text.unwrap_or_default())
         };
         let is_of_views = settings.shape != Shape::Components;
         let pages = project.as_ref().filter(|_| is_of_views).map(pages_of).unwrap_or_default();
-        let (shared, shared_text) = file_at(&output.join(SHARED_CODE));
+        let (shared, shared_text) = file_at(SHARED_CODE);
         let of_view = |page: &Page| {
             let name = &page.model.name;
             let asked = project.as_ref().map(|project| asked_by(project, &source, page, settings.shape == Shape::Web, settings.render == Render::Server));
             let (data, events, has_pages) = asked.map(|asked| (asked.data, asked.events, asked.has_pages)).unwrap_or_default();
-            let (code, text) = file_at(&output.join(name).join(format!("{name}.code.ts")));
+            let (code, text) = file_at(&code_file(name));
             let is_missing = |name: &&String, all: &str| !has_word(all, name);
             let missing_data = data.iter().filter(|name| is_missing(name, &text) && is_missing(name, &shared_text));
             let missing = missing_data.chain(events.iter().filter(|name| is_missing(name, &text))).cloned().collect();
@@ -100,10 +122,16 @@ pub fn exports_of(directory: &Path) -> io::Result<Integration> {
         };
         let views = pages.iter().map(of_view).collect();
         let notes = exported.targets.get(&target).cloned().unwrap_or_else(|| exported.errors.clone());
-        targets.push(Exporting { target, settings, notes, views, shared: is_of_views.then_some(shared) });
+        let has_place = output.is_some() || repository.is_some();
+        targets.push(Exporting { target, settings, has_place, notes, views, shared: is_of_views.then_some(shared) });
     }
     let offered = if targets.is_empty() && loaded.problems.is_empty() { offered_for(directory, &loaded.root)? } else { None };
     Ok(Integration { targets, offered, problems: loaded.problems })
+}
+
+/// The code of a view, from the directory of the export.
+fn code_file(view: &str) -> String {
+    format!("{view}/{view}.code.ts")
 }
 
 /// The exports as they are written, which is how they are changed.
@@ -167,17 +195,18 @@ impl Session<'_> {
                 return refuse(Reason::Invalid, &project, problem);
             }
             let wanted: ExportSettings = serde_json::from_value(settings.clone()).map_err(io::Error::other)?;
-            let output = resolve(self.directory, &wanted.to);
-            if let Some(problem) = problem_with(&output, self.directory, &loaded.root)? {
-                return refuse(Reason::Invalid, &project, format!("\"{}\" {problem}.", wanted.to));
-            }
-            let others = loaded.settings.export.iter().filter(|(other, _)| **other != target);
-            if others.clone().any(|(_, other)| resolve(self.directory, &other.to) == output) {
-                return refuse(Reason::Invalid, &project, format!("Something else is exported to \"{}\".", wanted.to));
-            }
-            let is_same = loaded.settings.export.get(&target).is_some_and(|last| resolve(self.directory, &last.to) == output);
-            if !is_same && has_others(&output)? {
-                return refuse(Reason::Invalid, &project, format!("\"{}\" already has other files. The code needs a directory of its own.", wanted.to));
+            if let Some(to) = &wanted.to {
+                let output = resolve(self.directory, to);
+                if let Some(problem) = problem_with(&output, self.directory, &loaded.root)? {
+                    return refuse(Reason::Invalid, &project, format!("\"{to}\" {problem}."));
+                }
+                let is_there = |settings: &ExportSettings| settings.to.as_ref().is_some_and(|to| resolve(self.directory, to) == output);
+                if loaded.settings.export.iter().any(|(other, settings)| *other != target && is_there(settings)) {
+                    return refuse(Reason::Invalid, &project, format!("Something else is exported to \"{to}\"."));
+                }
+                if !loaded.settings.export.get(&target).is_some_and(is_there) && has_others(&output)? {
+                    return refuse(Reason::Invalid, &project, format!("\"{to}\" already has other files. The code needs a directory of its own."));
+                }
             }
             exports.insert(name, settings.clone());
         } else if exports.shift_remove(&name).is_none() {
@@ -196,31 +225,18 @@ impl Session<'_> {
     /// Writes the start of the code of a view, or of all of them, and gives its path. It never writes over anything.
     pub fn begin_code(&self, target: Target, view: Option<&str>) -> io::Result<Result<String, String>> {
         let loaded = load_settings(self.directory)?;
-        let Some(settings) = loaded.settings.export.get(&target).filter(|settings| settings.shape != Shape::Components) else {
-            return Ok(Err("Only a web or an application has the code of its views.".into()));
-        };
         let source = load_project(self.directory)?;
         let Ok(project) = compile_project(&source) else { return Ok(Err("The project has errors.".into())) };
-        let output = resolve(self.directory, &settings.to);
-        if let Some(problem) = problem_with(&output, self.directory, &loaded.root)? {
-            return Ok(Err(format!("\"{}\" {problem}.", settings.to)));
-        }
-        let (file, text) = match view {
-            None => {
-                let start = format!(
-                    "{UNFINISHED}\nimport type {{ Load }} from './shared.types'\n\n/** What several views need, such as the data of a header. */\nexport const load: Load = async () => ({{}})\n"
-                );
-                (output.join(SHARED_CODE), start)
-            }
-            Some(view) => {
-                let pages = pages_of(&project);
-                let Some(page) = pages.iter().find(|page| page.model.name == view) else { return Ok(Err(format!("There is no view \"{view}\"."))) };
-                (
-                    output.join(view).join(format!("{view}.code.ts")),
-                    starter(page, &asked_by(&project, &source, page, settings.shape == Shape::Web, settings.render == Render::Server)),
-                )
-            }
+        let settings = loaded.settings.export.get(&target);
+        let Some((name, text)) = settings.and_then(|settings| first_code(&project, &source, settings, view)) else { return Ok(Err(NO_CODE.into())) };
+        let Some(to) = settings.and_then(|settings| settings.to.as_ref()) else {
+            return Ok(Err("Choose first a place for the code, in Export.".into()));
         };
+        let output = resolve(self.directory, to);
+        if let Some(problem) = problem_with(&output, self.directory, &loaded.root)? {
+            return Ok(Err(format!("\"{to}\" {problem}.")));
+        }
+        let file = output.join(name);
         let shown = relative(&loaded.root, &file);
         if file.exists() {
             return Ok(Err(format!("There is already a {shown}.")));
@@ -228,6 +244,26 @@ impl Session<'_> {
         write(&file, &text)?;
         Ok(Ok(shown))
     }
+}
+
+pub const NO_CODE: &str = "Only the views of a web or an application have code.";
+
+/// The start of the code of a view, or of all of them, with its path from the directory of the export. `None` if there is no such view,
+/// or if the export is only of the components.
+pub fn first_code(project: &CompiledProject, source: &ProjectSource, settings: &ExportSettings, view: Option<&str>) -> Option<(String, String)> {
+    if settings.shape == Shape::Components {
+        return None;
+    }
+    let Some(view) = view else {
+        let start = format!(
+            "{UNFINISHED}\nimport type {{ Load }} from './shared.types'\n\n/** What several views need, such as the data of a header. */\nexport const load: Load = async () => ({{}})\n"
+        );
+        return Some((SHARED_CODE.into(), start));
+    };
+    let pages = pages_of(project);
+    let page = pages.iter().find(|page| page.model.name == view)?;
+    let asked = asked_by(project, source, page, settings.shape == Shape::Web, settings.render == Render::Server);
+    Some((code_file(view), starter(page, &asked)))
 }
 
 /// Some JSON with another value for a member of its object, or without it. The rest stays as it is written.

@@ -1019,6 +1019,46 @@
     }
   },
   {
+    "name": "add_file",
+    "title": "Add an image or another file",
+    "description": "Add an image, a font, a video or a sound to the site, up to 30 MB, and get its address for the design. Without \"content\", it says how to send the file with one command: use that for a file of a disk. With \"content\", it is saved at once, which is only for what is small, such as an SVG that you write. It never replaces a file: a different one with the same name gets another name.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "With its extension, such as \"team.jpg\"."
+        },
+        "content": {
+          "type": "string",
+          "description": "The text of an SVG, or the file in base64."
+        },
+        "near": {
+          "type": "string",
+          "description": "The address of another file of the site, to put this one in its directory, such as \"/images/team/ada.jpg\"."
+        },
+        "brand": {
+          "type": "boolean",
+          "description": "Put it in the brand, for all its apps. Only images, such as a logo."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "check_accessibility",
     "title": "Check accessibility",
     "description": "Check a component against WCAG 2.2 with all its fixtures, or some. Gives the node of each problem. Automatic checks find only part of the problems: hover and focus styles, for example, are not checked.",
@@ -1112,7 +1152,7 @@
           "properties": {
             "to": {
               "type": "string",
-              "description": "Directory for the code alone, relative to onesight.json, such as \"../src/design\"."
+              "description": "Directory for the code alone, relative to onesight.json, such as \"../src/design\". Without it, nothing is written: the user downloads the code or publishes it from the editor."
             },
             "as": {
               "type": "string",
@@ -1152,9 +1192,6 @@
               "description": "With addresses: whether they end with \"/\". If omitted, only the ones of a web do."
             }
           },
-          "required": [
-            "to"
-          ],
           "additionalProperties": false
         }
       },
@@ -1169,6 +1206,24 @@
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "publish",
+    "title": "Open a pull request with the code",
+    "description": "Take the exported code of the design, with its images, to the repository of the site in GitHub. It opens a pull request, or adds the changes to the one that is open, and never writes in the branch of the site. Only when the user asks for it. An owner of the project has to allow it in the editor.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
     },
     "execution": {
       "taskSupport": "forbidden"

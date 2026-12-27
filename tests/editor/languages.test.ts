@@ -101,5 +101,6 @@ it('shows the original in the panel, and goes to the component that has somethin
   await adding.waitFor()
   expect(await adding.getByLabel('The texts are now in').count()).toBe(0)
   await adding.getByRole('button', { name: 'Close' }).click()
+  await adding.waitFor({ state: 'detached' })
   expect(await language().inputValue()).toBe('en')
 })

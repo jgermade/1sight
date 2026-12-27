@@ -1,0 +1,90 @@
+<!-- The last mode: what the design becomes, and where it goes. `turn` changes when the project does. -->
+<script :setup="{ turn, github, name }: { turn: unknown; github: GitHub; name: string }" lang="ts">
+  import type { Exporting, Integration, Target } from './exports'
+  import type { GitHub } from './github'
+
+  const ValueField = await import('./ValueField.html')
+  const ExportFields = await import('./ExportFields.html')
+  const GitHubPlace = await import('./GitHubPlace.html')
+  const { download, readIntegration, TARGETS, written } = await import('./exports')
+  const { derivedIn } = await import('./derive')
+  const derived = derivedIn($destroyed)
+
+  let found: Integration | undefined
+  const read = (() => {
+    let latest = 0
+    return async (..._: readonly unknown[]): Promise<void> => {
+      const turn = ++latest
+      const next = (await readIntegration()).found
+      if (next && turn === latest) found = $raw(next)
+    }
+  })()
+  $: read(turn)
+
+  const place = derived(() => github.state.value?.place)
+  $: targets = $raw(found?.targets ?? [])
+  $: others = $raw((Object.keys(TARGETS) as Target[]).filter((name) => !targets.some(({ target }) => target === name)))
+  /** Only one of them goes to GitHub. */
+  $: published = targets.find(({ target }) => target === place.value?.target)?.target ?? targets[0]?.target
+
+  const set = (target: Target, settings: unknown): void => { $emit('set', { target, settings }) }
+  const change = ({ target, settings }: Exporting, next: Partial<Exporting['settings']>): void => set(target, written({ ...settings, ...next }))
+  let isAdding = false
+  const choose = (target: Target): void => {
+    isAdding = false
+    const offered = found?.offered
+    set(target, offered?.target === target ? offered.to : {})
+  }
+
+  let problem = ''
+  let downloading: Target | undefined
+  const save = async (target: Target): Promise<void> => {
+    downloading = target
+    problem = await download(target, name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-') || 'design') ?? ''
+    downloading = undefined
+  }
+</script>
+
+<div class="canvas integration">
+  <p :if="problem" class="alert" role="alert">{{ problem }}</p>
+  <section :if="found && (targets.length === 0 || isAdding)" class="export choosing" aria-label="Framework">
+    <header>
+      <h2>{{ targets.length === 0 ? 'What does the design become?' : 'Another framework' }}</h2>
+      <button :if="isAdding" type="button" class="action" @click="isAdding = false">Cancel</button>
+    </header>
+    <p :if="targets.length === 0" class="hint">1sight writes its code in the framework of your site. Then you choose how much of the site it makes, and where it goes.</p>
+    <div class="frameworks">
+      <button :each="target in others" :key="target" type="button" class="action" :class="{ primary: found.offered?.target === target }" @click="choose(target)">{{ TARGETS[target] }}</button>
+    </div>
+    <p :if="found.offered && targets.length === 0" class="hint">Your site uses {{ TARGETS[found.offered.target] }}: its code would go to {{ found.offered.to }}.</p>
+  </section>
+  <section :each="it in targets" :key="it.target" class="export" :aria-label="TARGETS[it.target]">
+    <header>
+      <h2>{{ TARGETS[it.target] }}</h2>
+      <button type="button" class="action" title="The code that is there stays" @click="set(it.target, null)">Stop exporting</button>
+    </header>
+    <ExportFields :target="it.target" :settings="it.settings" @change="change(it, $event.detail)" />
+    <h3>Where it goes</h3>
+    <div class="destinations">
+      <GitHubPlace :if="github.state.value && it.target === published" :github="github" :target="it.target" :isWeb="it.settings.as === 'web'" />
+      <section class="destination" aria-label="Directory">
+        <header><h4>Directory</h4></header>
+        <p class="hint">{{ github.state.value ? 'Of the server.' : 'Of the site.' }} {{ it.settings.to ? 'It is written after each change.' : 'Without one, nothing is written.' }}</p>
+        <ValueField label="Its code goes to" :now="it.settings.to ?? ''" placeholder="../src/design" @commit="change(it, { to: $event.detail.trim() || null })" />
+        <ValueField :if="it.settings.as === 'web' && it.settings.to" label="Pages of the site" :now="it.settings.pages ?? ''" placeholder="../src/pages" @commit="change(it, { pages: $event.detail.trim() || null })" />
+      </section>
+      <section class="destination" aria-label="Download">
+        <header>
+          <h4>Download</h4>
+          <button type="button" class="action" :disabled="downloading !== undefined" @click="save(it.target)">{{ downloading === it.target ? 'Preparing…' : 'Download .zip' }}</button>
+        </header>
+        <p class="hint">The code and its images, as they go in a site.</p>
+      </section>
+    </div>
+    <details :if="it.notes.length > 0" class="notes">
+      <summary>{{ it.notes.length === 1 ? 'One thing' : `${it.notes.length} things` }} to know</summary>
+      <ul><li :each="note, index in it.notes" :key="index">{{ note }}</li></ul>
+    </details>
+  </section>
+  <button :if="targets.length > 0 && !isAdding && others.length > 0" type="button" class="action adds" @click="isAdding = true">Export to another framework</button>
+</div>

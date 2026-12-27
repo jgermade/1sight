@@ -1,0 +1,5 @@
+.hero { max-width: 720px; }
+.title { margin: 0; font-size: var(--text-title); line-height: 1.05; letter-spacing: -.03em; }
+.lead { margin: var(--space) 0; color: var(--color-soft); font-size: var(--text-lead); }
+.action { display: inline-block; padding: 14px 24px; border-radius: var(--radius); background: var(--color-accent); color: var(--color-on-accent); font-weight: 600; text-decoration: none; }
+.features { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space); margin-top: var(--space-large); }

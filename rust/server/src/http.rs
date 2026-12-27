@@ -7,11 +7,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use axum::body::{Body, Bytes};
-use axum::http::{Method, Response};
+use axum::http::{Method, Response, header};
 use onesight_core::tree::NodePath;
 use onesight_core::validate::is_view_name;
 use onesight_export::Target;
 use serde::Deserialize;
+use serde::de::IntoDeserializer;
+use serde::de::value::StrDeserializer;
 use serde_json::{Map, Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -22,8 +24,9 @@ use crate::browser::{Scripts, check_accessibility};
 use crate::exports::export_to_site;
 use crate::files::{load_layers, load_project, read_brand_name};
 use crate::findings::problems_in;
+use crate::github::changes::{Design, Publisher, read_design};
 use crate::images::{ImageError, list_brand_images, list_images, save_brand_image, save_image};
-use crate::integration::{EXPORTS, exports_of};
+use crate::integration::{EXPORTS, Integration, Repository, exports_of};
 use crate::local::{
     Access, Answer, Events, MAX_BODY, Request, Running, Service, beat, body_of, json_of, not_found, read_json, refused, send, send_asset, send_error,
     send_json, send_text, serve,
@@ -34,7 +37,8 @@ use crate::paths::relative;
 use crate::selection::{Selection, Selections};
 use crate::settings::name_of;
 use crate::site::{Site, load_site};
-use crate::tools::{Examples, Tools, examples_of, read_operations, read_scalar};
+use crate::tools::{Examples, Tools, examples_of, read_operations, read_scalar, save_wanted};
+use crate::uploads::{UPLOAD, Uploads};
 use crate::values::{VALUES, ValueChange, known_values};
 use crate::watch::{Watch, watch_components};
 use crate::workspace::{Direction, Failure, ItemChange, Outcome, Reason, Session, TextChange, Workspace, revision_in};
@@ -49,6 +53,11 @@ pub struct Options {
     pub assets: Arc<Assets>,
     /// Address of the screen with every project from the one of the editor, if it was opened from there.
     pub home: Option<String>,
+    /// Address of the editor for who is not here. Without it, the server is only for this machine.
+    pub address: Option<String>,
+    /// Where the editor is from the address of the server.
+    pub prefix: String,
+    pub publisher: Option<Arc<dyn Publisher>>,
 }
 
 const MAX_IMAGE: usize = 30_000_000;
@@ -60,6 +69,7 @@ pub struct Editor {
     tools: Tools,
     workspace: Arc<Workspace>,
     selections: Arc<Selections>,
+    uploads: Arc<Uploads>,
     /// The open windows.
     listeners: Mutex<HashMap<u64, UnboundedSender<Bytes>>>,
     next: AtomicU64,
@@ -185,13 +195,22 @@ impl Editor {
         let scripts = Arc::clone(&options.scripts);
         let workspace = Arc::new(Workspace::new(&directory));
         let selections = Arc::new(Selections::default());
-        let tools = Tools { workspace: Arc::clone(&workspace), output: options.output.clone(), scripts, selections: Some(Arc::clone(&selections)) };
+        let uploads = Arc::new(Uploads::default());
+        let tools = Tools {
+            workspace: Arc::clone(&workspace),
+            output: options.output.clone(),
+            scripts,
+            selections: Some(Arc::clone(&selections)),
+            uploads: Some(Arc::clone(&uploads)),
+            publisher: options.publisher.clone(),
+        };
         let editor = Arc::new(Self {
             directory,
             options,
             tools,
             workspace,
             selections,
+            uploads,
             listeners: Mutex::default(),
             next: AtomicU64::new(1),
             site: Mutex::default(),
@@ -221,6 +240,25 @@ impl Editor {
         let turn = self.workspace.enter();
         let problems = export_to_site(turn.directory).map_or_else(|error| vec![format!("The code was not exported: {error}")], |exported| exported.problems);
         *lock(&self.export_problems) = problems;
+    }
+
+    /// As it is now, to take it to GitHub.
+    pub fn design(&self) -> io::Result<Result<Design, String>> {
+        read_design(self.workspace.enter().directory)
+    }
+
+    /// What it is exported to, with the code of the user in a repository if it is there.
+    pub fn exports(&self, repository: Option<&Repository>) -> io::Result<Integration> {
+        exports_of(self.workspace.enter().directory, repository)
+    }
+
+    /// An export with everything that a site needs of it, in one file.
+    fn download(&self, target: Option<&str>) -> Answer {
+        let Ok(target) = Target::deserialize(target.unwrap_or_default().into_deserializer() as StrDeserializer<'_, serde::de::value::Error>) else {
+            return send_error(400, "It needs a framework.");
+        };
+        let archive = self.design()?.and_then(|design| design.archive(target)).map_err(|problem| refused(422, &problem))?;
+        Ok(send(200, archive, "application/zip"))
     }
 
     fn forget_site(&self) {
@@ -280,7 +318,10 @@ impl Editor {
                 let site = self.site()?;
                 send_json(200, &[list_brand_images(&site)?, list_images(site.public_directory.as_deref())?].concat())
             }
-            "/api/exports" => send_json(200, &exports_of(self.workspace.enter().directory)?),
+            "/api/exports" => send_json(200, &self.exports(None)?),
+            "/api/download" => self.download(request.query("target").as_deref()),
+            // Only a server with accounts goes to GitHub, and it answers before.
+            "/api/github" => send_json(200, &Value::Null),
             "/api/brands" => send_json(200, &find_brands(&self.directory)?),
             "/api/uses" => {
                 let kind = match request.query("kind").as_deref() {
@@ -481,6 +522,24 @@ impl Editor {
         }
     }
 
+    /// Takes a file of an assistant. Its address is what lets it in.
+    pub fn take_upload(&self, request: &Request) -> Answer {
+        let secret = request.path().strip_prefix(UPLOAD).unwrap_or_default();
+        let Some(wanted) = self.uploads.take(secret).filter(|_| request.method == Method::POST) else {
+            return send_error(404, "That address was used, or it expired. Ask for another one with add_file.");
+        };
+        let too_large = format!("A file cannot have more than {} MB.", MAX_IMAGE / 1_000_000);
+        let saved = body_of(request, "application/octet-stream", "The body must be the file, with Content-Type: application/octet-stream.", &too_large)
+            .and_then(|content| save_wanted(&*self.site()?, &wanted, content).map_err(|message| refused(422, &message)));
+        match saved {
+            Ok(url) => send_json(200, &json!({ "url": url })),
+            Err(problem) => {
+                self.uploads.give_back(secret, wanted);
+                Err(problem)
+            }
+        }
+    }
+
     /// Without sessions: each request has all it needs. The state is in the files and in the editor.
     fn answer_mcp(&self, request: &Request) -> Answer {
         if request.method != Method::POST {
@@ -491,6 +550,9 @@ impl Editor {
             return send_error(415, "The body must be JSON.");
         }
         let Some(body) = &request.body else { return send_error(413, "The message is too large.") };
+        let host = request.headers.get(header::HOST).and_then(|host| host.to_str().ok()).unwrap_or_default();
+        let origin = self.options.address.clone().unwrap_or_else(|| format!("http://{host}"));
+        self.uploads.set_address(format!("{origin}/{}", self.options.prefix));
         let Some(answer) = mcp::answer(&self.tools, body) else { return Ok(send(202, Body::empty(), "application/json")) };
         send_json(if answer["error"]["code"] == mcp::PARSE_ERROR { 400 } else { 200 }, &answer)
     }
@@ -501,6 +563,7 @@ pub fn limit_of(path: &str) -> usize {
     match path {
         "/api/images" => MAX_IMAGE,
         "/mcp" => MAX_MESSAGE,
+        path if path.starts_with(UPLOAD) => MAX_IMAGE,
         _ => MAX_BODY,
     }
 }
@@ -513,6 +576,9 @@ impl Service for Editor {
     fn answer(self: Arc<Self>, request: Request) -> Answer {
         if request.path() == "/mcp" {
             return self.answer_mcp(&request);
+        }
+        if request.path().starts_with(UPLOAD) {
+            return self.take_upload(&request);
         }
         match request.method {
             Method::POST => self.change(&request),

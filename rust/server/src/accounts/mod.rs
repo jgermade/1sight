@@ -22,6 +22,7 @@ use webauthn_rs::{Webauthn, WebauthnBuilder};
 
 use crate::local::{Answer, Problem, Request, not_found, read_json, refused, send_json};
 
+pub mod github;
 pub mod mail;
 pub mod store;
 
@@ -83,6 +84,9 @@ pub struct Accounts {
     ceremonies: Mutex<HashMap<String, (i64, Ceremony)>>,
     setup: Mutex<Option<Setup>>,
     limits: Limits,
+    making: Mutex<Option<github::Making>>,
+    /// Who writes in GitHub.
+    publishing: Mutex<()>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -245,8 +249,15 @@ impl Accounts {
             ceremonies: Mutex::default(),
             setup: Mutex::new(setup),
             limits: Limits::default(),
+            making: Mutex::default(),
+            publishing: Mutex::default(),
         };
         Ok((accounts, token))
+    }
+
+    /// The one for the people, without the `/` at the end.
+    pub fn address(&self) -> &str {
+        &self.address
     }
 
     /// Another site of the same domain cannot change a cookie with `__Host-`.
@@ -485,6 +496,9 @@ impl Accounts {
                     "/api/accounts" => self.show_accounts(),
                     "/api/accounts/remove" if is_post => self.remove_account(request),
                     "/api/accounts/mail" if is_post => self.set_mail(request, who),
+                    "/api/accounts/github" if is_post => self.make_app(request, who),
+                    "/api/accounts/github/made" => self.take_app(request, who),
+                    "/api/accounts/github/remove" if is_post => self.forget_app(request),
                     _ => Ok(not_found()),
                 }
             }
@@ -579,7 +593,7 @@ impl Accounts {
         if let Value::Object(mail) = &mut mail {
             mail.remove("password");
         }
-        send_json(200, &json!({ "accounts": accounts, "mail": mail }))
+        send_json(200, &json!({ "accounts": accounts, "mail": mail, "github": self.github_app()? }))
     }
 
     fn set_admin(&self, request: &Request) -> Answer {

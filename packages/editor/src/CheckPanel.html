@@ -17,6 +17,7 @@
     readonly fixtures: readonly string[]
   }
 
+  const CloseButton = await import('./CloseButton.html')
   const AppIcon = await import('./AppIcon.html')
 
   let findings: readonly Finding[] | undefined
@@ -74,7 +75,7 @@
     <h2>Check</h2>
     <span :if="fillers.length > 0" class="fillers">{{ fillers.length }} to fill in</span>
     <span role="status">{{ isBusy ? 'Checking…' : findings ? `${count('violation')} to fix, ${count('incomplete')} to review` : '' }}</span>
-    <button type="button" aria-label="Close the check" @click="$emit('close')">×</button>
+    <CloseButton label="Close the check" @close="$emit('close')" />
   </header>
   <p :if="problem" class="problem" role="alert">{{ problem }}</p>
   <p :elseif="findings?.length === 0 && fillers.length === 0" class="note"><AppIcon name="check" />Nothing found. A person still has to try it: a check finds only part of the problems.</p>

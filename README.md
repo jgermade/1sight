@@ -5,7 +5,7 @@
 A visual editor for the components and pages of your sites, over files that are yours. It is also an MCP server, so an
 assistant such as Claude can design with you in the same files.
 
-The command, the packages and the files have its name in letters: `onesight`.
+In npm it is `1sight`. The program, its image and its files have the name in letters: `onesight`.
 
 - You draw with components: their HTML, their styles, their properties and their examples, in a [small format](docs/format.md).
 - A **project** has brands and apps. A **brand** has the colors, fonts, logos and components that its apps share.
@@ -13,6 +13,17 @@ The command, the packages and the files have its name in letters: `onesight`.
 - It checks the accessibility of what you design.
 - One program without anything else to install. On your computer it has no accounts and is closed to the network. In a server, each
   person enters with their account in the projects that are shared with them.
+
+## Start
+
+With Node, a website or an application with its first pages, its editor and your assistant connected to it:
+
+```sh
+npx 1sight create my-site
+```
+
+It asks what you want to draw, with what (Astro, Vue, React or Svelte) and in which languages, and opens the editor. In a project that is already
+there, `npx 1sight create` adds a design to it, and changes `package.json` only if you say so. After that, `npx 1sight` opens the editor.
 
 ## Install
 
@@ -42,8 +53,8 @@ Leave the `127.0.0.1`: there are no accounts like this, so who reaches the port 
 In a JavaScript project, as one more dependency, with the same version for everybody:
 
 ```sh
-npm install --save-dev onesight
-npx onesight src/design --editor
+npm install --save-dev 1sight
+npx 1sight src/design --editor
 ```
 
 ## Use
@@ -89,6 +100,18 @@ kubectl logs -n onesight deploy/onesight
 ```
 
 A proxy has to let through images of up to 30 MB: in nginx, `client_max_body_size 32m`.
+
+### To GitHub
+
+In **Export**, choose the framework and connect the app with the repository of its site. **Publish**, which is also in the bar, opens a pull request with the code and the images that it
+uses, and the next times it adds the changes to the same one while it is open. The design stays in the server. Without GitHub, **Download .zip** has the same.
+There are two ways to enter in GitHub:
+
+- **An app for all the server.** An administrator presses *Connect GitHub* in *Server*, accepts it in GitHub and chooses its repositories.
+- **A token for a project.** An owner pastes a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for that
+  repository, with *Contents* and *Pull requests* in *Read and write*.
+
+An assistant can publish too, if an owner turns on *Assistants can publish* there. It can only open or update that pull request: a person merges it.
 
 ## License
 

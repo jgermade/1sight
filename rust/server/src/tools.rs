@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use indexmap::{IndexMap, IndexSet};
 use onesight_core::ast::Node;
 use onesight_core::content::{read_content, read_fixtures, resolve_fixture};
@@ -32,12 +34,14 @@ use crate::content::load_content;
 use crate::exports::export_to_site;
 use crate::files::{load_layers, load_project, save_files};
 use crate::findings::describe_findings;
-use crate::images::{SiteImage, list_brand_images, list_images};
+use crate::github::changes::{Published, Publisher};
+use crate::images::{ImageError, SiteImage, list_brand_images, list_images, save_brand_image, save_file};
 use crate::integration::{CodeFile, Exporting, exports_of, written_exports};
 use crate::paths::relative;
 use crate::selection::{Selection, Selections};
 use crate::settings::SETTINGS;
 use crate::site::{Site, load_site};
+use crate::uploads::{Uploads, Wanted};
 use crate::values::ValueChange;
 use crate::workspace::{Failure, Outcome, Reason, Refusal, Saved, TextChange, Translation, Workspace, revision_in};
 
@@ -58,6 +62,10 @@ pub struct Tools {
     pub scripts: Arc<Scripts>,
     /// What the user has selected in the editor. Without an editor, there is no `get_selection`.
     pub selections: Option<Arc<Selections>>,
+    /// Where the files that are too large for a message are sent. Only over HTTP.
+    pub uploads: Option<Arc<Uploads>>,
+    /// Who takes the design to GitHub. Only in a server with accounts.
+    pub publisher: Option<Arc<dyn Publisher>>,
 }
 
 pub struct ToolResult {
@@ -192,6 +200,23 @@ struct ImagesArguments {
 }
 
 #[derive(Deserialize)]
+struct FileArguments {
+    #[serde(flatten)]
+    wanted: Wanted,
+    /// In base64, or the text of an SVG.
+    content: Option<String>,
+}
+
+/// Saves what was asked for, and gives its address in the design.
+pub fn save_wanted(site: &Site, wanted: &Wanted, content: &[u8]) -> Result<String, String> {
+    let saved = if wanted.brand { save_brand_image(site, &wanted.name, content) } else { save_file(site, &wanted.name, wanted.near.as_deref(), content) };
+    saved.map_err(|error| match error {
+        ImageError::Refused(message) => message,
+        ImageError::Io(error) => failed(error),
+    })
+}
+
+#[derive(Deserialize)]
 struct ExportArguments {
     target: Target,
     #[serde(default)]
@@ -210,6 +235,7 @@ impl Tools {
         static ALL: LazyLock<Vec<Value>> = LazyLock::new(|| serde_json::from_str(include_str!("tools.json")).expect("the file is part of the program"));
         let is_there = |tool: &&Value| match tool["name"].as_str() {
             Some("get_selection") => self.selections.is_some(),
+            Some("publish") => self.publisher.is_some(),
             // There are two: the one that returns the code only reads.
             Some("export") => tool["annotations"]["readOnlyHint"] == self.output.is_none(),
             _ => true,
@@ -233,9 +259,11 @@ impl Tools {
             "set_values" => read(name, arguments).and_then(|arguments| self.set_values(&arguments)),
             "screenshot" => read(name, arguments).and_then(|arguments| self.screenshot(&arguments)),
             "show_images" => read(name, arguments).and_then(|arguments| self.show_images(&arguments)),
+            "add_file" => read(name, arguments).and_then(|arguments| self.add_file(arguments)),
             "check_accessibility" => read(name, arguments).and_then(|arguments| self.check_accessibility(&arguments)),
             "read_exports" => self.read_exports(),
             // Without them, it could be read as if it were to stop exporting.
+            "publish" => self.publish(self.publisher.as_deref()?),
             "set_export" if arguments.get("settings").is_none() => Err(invalid(name, "missing field `settings`")),
             "set_export" => read(name, arguments).and_then(|arguments| self.set_export(&arguments)),
             "export" => read(name, arguments).and_then(|arguments| self.export(&arguments)),
@@ -505,6 +533,41 @@ impl Tools {
         Ok(ToolResult { content, is_error: false })
     }
 
+    /// Saves a file that is in the message, or says where to send it.
+    fn add_file(&self, FileArguments { wanted, content }: FileArguments) -> Answer {
+        let site = load_site(self.workspace.enter().directory).map_err(failed)?;
+        let place = if wanted.brand { site.brand.as_ref().map(|brand| brand.directory.join("images")) } else { site.public_directory.clone() };
+        let Some(place) = place else {
+            let missing = if wanted.brand {
+                "This app has no brand yet.".into()
+            } else {
+                format!("There is no place for files: {SETTINGS} does not say which directory is \"public\".")
+            };
+            return Err(missing);
+        };
+        if let Some(content) = content {
+            let is_text = content.trim_start().starts_with('<');
+            let bytes = if is_text { Ok(content.into_bytes()) } else { BASE64_STANDARD.decode(content.split_whitespace().collect::<String>()) };
+            let url = save_wanted(&site, &wanted, &bytes.map_err(|_| "The content is not base64, nor the text of an SVG.")?)?;
+            return text(&[format!("Saved. Its address in the design is {url}")]);
+        }
+        let Some(uploads) = &self.uploads else {
+            return text(&[format!(
+                "This server is in the same computer: copy the file to {}. What is there is served at \"/{}\".",
+                place.display(),
+                if wanted.brand { "@brand/images/" } else { "" }
+            )]);
+        };
+        let name = wanted.name.replace(['\'', '\\'], "");
+        let address = uploads.open(wanted).ok_or("There are too many files on their way. Send them first.")?;
+        text(&[
+            format!(
+                "Send the file here, in ten minutes. It is only for it, and needs no token:\n\ncurl -sS --data-binary '@{name}' -H 'Content-Type: application/octet-stream' '{address}'"
+            ),
+            "The answer has the \"url\" to use in the design. If you cannot run commands, ask the user to run it, or to add the file in the editor.".into(),
+        ])
+    }
+
     fn check_accessibility(&self, arguments: &ShowArguments) -> Answer {
         let width = width_of("check_accessibility", arguments)?;
         let level = arguments.level.as_deref().unwrap_or("AA");
@@ -526,7 +589,7 @@ impl Tools {
     fn read_exports(&self) -> Answer {
         let session = self.workspace.enter();
         let written = written_exports(session.directory).map_err(failed)?;
-        let found = exports_of(session.directory).map_err(failed)?;
+        let found = exports_of(session.directory, None).map_err(failed)?;
         let settings = if written.is_empty() { "nothing is exported".into() } else { print_json(&Value::Object(written)) };
         let mut parts = vec![section(&format!("export in {SETTINGS}"), &settings)];
         if !found.problems.is_empty() {
@@ -543,6 +606,18 @@ impl Tools {
         let saved = saved(self.workspace.enter().set_export(*target, settings.as_ref()), "It was already so.")?;
         let now = self.read_exports()?;
         Ok(ToolResult { content: saved.content.into_iter().chain(now.content).collect(), is_error: false })
+    }
+
+    fn publish(&self, publisher: &dyn Publisher) -> Answer {
+        let directory = self.workspace.enter().directory.to_path_buf();
+        let Published { pull, written, deleted, is_new } = publisher.publish(&directory).map_err(|failure| failure.message)?;
+        let Some(pull) = pull else { return text(&["The repository has the design as it is now, so there is no pull request.".into()]) };
+        let what = match (is_new, written + deleted) {
+            (true, _) => "There is a new pull request",
+            (false, 0) => "The pull request already has the design as it is now",
+            (false, _) => "The changes are in the pull request that was open",
+        };
+        text(&[format!("{what}: {}\nFiles written: {written}. Deleted: {deleted}. A person has to review it and merge it.", pull.url)])
     }
 
     fn export(&self, ExportArguments { target, component }: &ExportArguments) -> Answer {

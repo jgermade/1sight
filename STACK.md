@@ -6,7 +6,7 @@ Project-specific rules. Generic rules live in [`AGENTS.md`](./AGENTS.md).
 
 A component-oriented design tool: a WYSIWYG editor and an MCP server over one
 generic HTML-based component format, exportable to several frameworks.
-The product and the repository are `1sight`. What has a name for other programs is still `onesight`: the command, the packages, the image, the chart,
+The product and the repository are `1sight`. What has a name for other programs is still `onesight`: the command (`1sight` in npm), the crates, the image, the chart,
 `onesight.json`, `.onesight/`, the variables and the marks in exported code. A crate, a service of Kubernetes or a variable cannot begin with a digit, and changing them would break what is installed.
 
 - Current plan: the latest directory in [`ROADMAP/`](./ROADMAP/).
@@ -61,7 +61,7 @@ cargo test
 `setup.sh` installs a release, as a program, in Docker or in Kubernetes, and `tests/setup.test.ts` runs it with false commands. The workflow
 `Release` makes one: it is started by hand on `main`, raises the version of `rust/Cargo.toml`, and publishes the programs, the
 image, the chart and `setup.sh`. `docker build .` makes the image from the code.
-The version in the code is the one of the last release. `npm/` has the packages for `npx onesight`: `npm/pack.mjs` makes them from the archives of a
+The version in the code is the one of the last release. `npm/` has the packages for `npx 1sight`: `npm/pack.mjs` makes them from the archives of a
 release, and `tests/npm.test.ts` tries them. They are published if the variable `PUBLISH_NPM` of the repository is `true`. `node rust/notices.mjs` collects the licenses of
 what the program has inside. The chart is in `deploy/helm/onesight`; with Helm, check it with
 `helm lint --strict deploy/helm/onesight -f deploy/helm/onesight/ci/full-values.yaml`, and with `minimal-values.yaml`.
@@ -71,6 +71,10 @@ The workflow `Check` runs all of this in each pull request and in `main`, and `R
 `site/` is the landing page, made with 1sight: its design is in `site/design`, and `onesight site/design --editor` opens it. `npm run site` exports it and builds it with Astro in
 `site/dist`. The workflow `Pages` publishes it from `main`, and again after a release, because until then the page says how to build the program. What 1sight writes there is not in git;
 `home.code.ts`, `[...path].astro` and `landing.ts` are of the page.
+
+`onesight create` (`rust/server/src/create.rs`) starts a project, or adds a design to one that is there. What it writes is in `rust/server/starter`. Without a terminal it asks nothing.
+The versions that it asks for are the ones of `package.json`, and a test compares them. `onesight` alone opens the only design under the directory. In npm the package to install is `1sight`, with its command:
+it depends on `onesight`, which has the launcher and one package for each system. The first version of a new package has to be published by a person: until then the job `npm-publish` fails after publishing the others.
 
 Without `npm run build` the program compiles anyway, and says what it lacks when it is needed.
 `rust/export/tests/expected` has the code that the exporters must write. After a change on purpose,
@@ -128,7 +132,14 @@ rust/target/release/onesight ~/designs --serve --url https://design.example.com
   projects and is as an owner in all of them. What is in no project is only for administrators.
 - A token is for the MCP servers of one project (`Authorization: Bearer …`), and can do what its person can at that moment.
 - `.onesight/accounts.db` has the accounts, and also the password of the mail server: only its user can read it. The designs are not in it.
-- Two people in the same component at once: the second one to save is told that it changed. The server makes no commits.
+- Two people in the same component at once: the second one to save is told that it changed. The server makes no commits of the designs.
+- In Export, a design goes to GitHub as a pull request (`rust/server/src/github`, `accounts/github.rs`): the exported code and the images that it uses.
+  - It enters with an app of GitHub that an administrator makes in Server (its key makes tokens of an hour, for one repository), or with a token
+    that an owner gives for their project. Both are in `accounts.db`, and the browser never gets them back. Only administrators choose a repository
+    of the app, because it can be of another project. Editors can publish. Assistants too, with `publish` of MCP, if an owner allows it for that design (off at first).
+  - It writes only in a branch `1sight/…` and never over what others did. It deletes only what it exported, and does not touch `*.code.ts`.
+  - "Integration" reads those files from the repository when the export has no directory. The ones that it begins go with the next pull request.
+  - `ONESIGHT_GITHUB_API` changes the address of the API, for the tests. GitHub Enterprise is not supported.
 
 In the code and in the MCP tools, `project` is what the core works with: one app with what it takes from its brand.
 
@@ -280,16 +291,20 @@ The editor has three modes, at the top. "Components" is for the pieces, and "Str
 `docs/format.md`). A new view can start inside a component that others go inside, which is how views share a header and a menu; the icon of a diamond with a cross
 marks those components. "Inside", in the panel of a view, puts one that is already made in a component like that, around any other, and takes it out. The flag is the first view that the app shows. Going into a component from a view does not change the mode.
 
+"Components", again or with "All" in the trail, shows every component on the canvas with its own size (`BoardView.html`), and a click opens it.
 "Structure" opens the map of the views. Pulling from the point of an event to a view connects them, and to an empty place makes a new view. From the point of a view,
-it asks which event. What nothing takes to from the first view is marked, and counted at the top. The panel of a view has its title, its description and its address, which can be one for each language, what its events do and
+it asks which event. What is in most of the views, such as the header, tells its links once in a card of its own, the events that only change the view are folded, and the arrows back are only shown for the view under the pointer or chosen (`mapOf` and `arrowsOf` in `flow.ts`). What nothing takes to from the first view is marked, and counted at the top. The panel of a view has its title, its description and its address, which can be one for each language, what its events do and
 where its props come from. "Go to", in the panel of an element, connects it: a link gets `view`, and a button an event of the view. A component inserted in a view brings the
 props that it needs, with its example, and its events. "Try" goes through the app with the examples as data: the user's code does not run, and nothing is saved.
 
-"Integration" says where the design goes: the frameworks of `export`, in `onesight.json`, and whether each one gets the components, a web or an application. It shows what each view asks of the
+"Export" says what the design becomes and where it goes: the frameworks of `export`, in `onesight.json`, and whether each one gets the components, a web or an application.
+An export without `to` is written nowhere: it is downloaded as a `.zip`, with the images that it uses, or published in GitHub. "Integration" shows what each view asks of the
 user's code, which is the data that only has an example and the events that nothing hears, and what is lost in that framework. "Start its code" writes the first
 version of a file of code, once. While it keeps the comment of its first line, the export still counts the view as one without code.
 In the MCP server, `read_content` also says which components of the project can show each part of the texts, with the same rules as the editor
-(`rust/core/src/fitting.rs`). `read_exports` says what "Integration" does and `set_export` changes it, with the same checks. A change can be undone in the editor. Starting a file of code is only in the editor.
+(`rust/core/src/fitting.rs`). `read_exports` says what "Export" and "Integration" do and `set_export` changes it, with the same checks. A change can be undone in the editor. Starting a file of code is only in the editor.
+`add_file` brings an image, a font, a video or a sound. A message is small, so it gives an address (`rust/server/src/uploads.rs`) to send the file with `curl`: it is for one
+file, for ten minutes, and it is the only thing that `--serve` takes without a session or a token.
 
 "Data" in the inspector says where what an element shows comes from: a text, an attribute, a list to repeat or a condition
 is connected to a property, to a text of the site or to something new, which is created with its type and its example.
@@ -317,6 +332,7 @@ and underlined. While one is written, in the canvas or in the panel, the origina
 for each. "Add a language…" is in the same dropdown. "Translate this text" moves what is written in a component to the files of texts, and
 connects it through everything that uses the component, up to the views. In the MCP server: `read_pending`, `translate`, `add_language` and `make_translatable`.
 
+A dialog is a `<dialog class="window">` with a `header`, always at the same height, and `openDialog` of `dialog.ts` opens it: a click out of it closes it, and it goes when its animation ends. `CloseButton.html` is its X.
 Every list to choose from in the editor is `PickOne.html`, which draws its options with `<selectedcontent>` and is a normal `<select>` where the browser does not know it.
 
 "Chart" in "Insert" draws the first list of numbers that the component has, or takes one as an example. Its panel has the kind, which data it
@@ -406,8 +422,8 @@ Ask before: adding a dependency, adding syntax to the format, or adding a packag
 5. The format has no free JavaScript: property paths and negation only.
 6. The HTTP server listens on `127.0.0.1` only, and rejects any other `Host` or `Origin`. In the image of Docker it
    listens on every address of the container, because Docker publishes the port, and rejects the same.
-   With `--serve` the only `Host` and `Origin` are the ones of `--url`, and nothing is answered without a session or a token, except the page to enter
-   and `/healthz`.
+   With `--serve` the only `Host` and `Origin` are the ones of `--url`, and nothing is answered without a session or a token, except the page to enter,
+   `/healthz` and the addresses that `add_file` gives, which nobody can guess and take one file.
 
 ## Git
 

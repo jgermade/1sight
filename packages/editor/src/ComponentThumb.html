@@ -1,16 +1,20 @@
-<!-- A component as it looks, in a small box. -->
-<script :setup="{ name, thumbs }: { name: string; thumbs: Thumbs | undefined }" lang="ts">
+<!-- A component as it looks, in a small box or, with `real`, in one of its own size. -->
+<script :setup="{ name, thumbs, real, tried }: { name: string; thumbs: Thumbs | undefined; real?: Real; tried?: Tried | undefined }" lang="ts">
   import type { CompiledProject, Fixture } from '@onesight/core'
-  import type { Framing, Thumbs } from './thumbs'
+  import type { Framing, Thumbs, Tried } from './thumbs'
+
+  interface Real { readonly width: number | undefined; readonly zoom: number }
 
   const AppIcon = await import('./AppIcon.html')
-  const { moveFiles } = await import('./address')
-  const { frameOf, NARROW, WIDE } = await import('./thumbs')
+  const { cssAt, moveFiles } = await import('./address')
+  const { frameOf, frameReal, NARROW, WIDE } = await import('./thumbs')
   const { renderComponent } = await import('@onesight/render')
 
   /** A frame is only made when it is going to be seen. */
   let isWanted = false
   let isShown = false
+  /** Its size, when it is not a miniature. */
+  let box = ''
   let framing: Framing = { width: WIDE, height: 800, scale: 0.1 }
 
   /** Nothing moves in a miniature: what enters is already in its place. */
@@ -41,14 +45,30 @@ body { margin: 0 !important; overflow: hidden !important; }`
       element.style.height = '800px'
       return root.getBoundingClientRect()
     }
-    let size = measure(WIDE)
-    if (size.height < 320) size = measure(NARROW)
+    let screen = real?.width ?? WIDE
+    let size = measure(screen)
+    if (!real?.width && size.height < 320) size = measure(screen = NARROW)
+    if (real) {
+      const next = frameReal(size, screen, real.zoom)
+      framing = next
+      box = next.box
+      element.style.width = `${framing.width}px`
+      element.style.height = `${framing.height}px`
+      isShown = size.width > 0 && size.height > 0
+      return
+    }
     const next = frameOf(size, holder.clientWidth, holder.clientHeight)
     body.style.padding = next.padding
     element.style.width = `${next.width}px`
     element.style.height = `${next.height}px`
     framing = next
     isShown = size.width > 0 && size.height > 0
+  }
+
+  const tryValue = (): void => {
+    const page = $self('iframe')?.contentDocument?.documentElement
+    page?.removeAttribute('style')
+    if (tried) page?.style.setProperty(tried.name, cssAt(tried.value))
   }
 
   // In a function, because none of this is for the template.
@@ -76,6 +96,7 @@ body { margin: 0 !important; overflow: hidden !important; }`
         if (style.textContent !== css) style.textContent = css
       }
       page.body.replaceChildren(root)
+      tryValue()
       fit()
       sizes?.disconnect()
       sizes = new ResizeObserver(fit)
@@ -104,13 +125,17 @@ body { margin: 0 !important; overflow: hidden !important; }`
   })()
 
   $: refresh(name, thumbs)
+  const onReal = (_: Real | undefined): void => { if (isShown) fit() }
+  $: onReal(real)
+  const onTried = (_: Tried | undefined): void => tryValue()
+  $: onTried(tried)
   $destroyed(stop)
 
   await $mounted()
   watch($self('.thumb')!)
 </script>
 
-<div class="thumb" :class="{ shown: isShown }" aria-hidden="true" inert>
+<div class="thumb" :class="{ shown: isShown }" :style="real && isShown ? box : ''" aria-hidden="true" inert>
   <AppIcon :if="!isShown" name="component" />
   <iframe
     :if="isWanted" sandbox="allow-same-origin" tabindex="-1" srcdoc="<!DOCTYPE html><html><head></head><body></body></html>"

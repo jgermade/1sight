@@ -292,7 +292,7 @@ describe('images', () => {
     await expect.poll(() => dialog().getByRole('listitem').count()).toBe(1)
     await dialog().getByRole('button', { name: 'photos/new.svg' }).click()
     await expect.poll(() => file(path)).toContain('<img src="/photos/new-lg.svg" width="160" height="120" alt="" srcset="/photos/new-sm.svg 80w, /photos/new-lg.svg 160w">')
-    expect(await dialog().count()).toBe(0)
+    await expect.poll(() => dialog().count()).toBe(0)
     await page.getByRole('button', { name: 'Undo' }).click()
     await expect.poll(() => file(path)).toContain('<img src="/photos/old.svg" width="200" height="100" alt="">')
   })

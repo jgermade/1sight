@@ -68,6 +68,32 @@ it('goes from a project to its brand and its first app, and back', async () => {
   await brand.getByRole('link', { name: 'Acme web', exact: true }).waitFor()
 })
 
+it('closes a dialog with a click out of it, and not when what is pulled ends there', async () => {
+  await page.goto(home.url)
+  await page.getByRole('button', { name: 'New project' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New project' })
+  const field = dialog.getByLabel('Name', { exact: true })
+  await field.fill('Some name')
+  const box = (await field.boundingBox())!
+  const top = () => page.getByRole('dialog').evaluate((dialog: HTMLElement) => dialog.offsetTop)
+  const before = await top()
+  await page.mouse.move(box.x + 40, box.y + 10)
+  await page.mouse.down()
+  await page.mouse.move(5, box.y + 10)
+  await page.mouse.up()
+  await dialog.getByRole('heading').click()
+  expect(await field.inputValue()).toBe('Some name')
+  await page.mouse.click(5, box.y + 300)
+  await dialog.waitFor({ state: 'detached' })
+
+  await page.getByRole('button', { name: /^New brand/ }).first().click()
+  const brand = page.getByRole('dialog', { name: 'New brand' })
+  expect(await top()).toBe(before)
+  await brand.getByRole('button', { name: 'Close' }).click()
+  await brand.waitFor({ state: 'detached' })
+  expect(await page.getByRole('alert').count()).toBe(0)
+})
+
 it('asks for the first project in an empty directory', async () => {
   await rm(join(directory, 'shop'), { recursive: true })
   await page.goto(home.url)
@@ -108,6 +134,7 @@ it('shows the images of an app, there and in its editor', async () => {
   expect(await chosen.getByRole('button').getAttribute('aria-pressed')).toBe('true')
   await writeFile(join(directory, 'web/public/b.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"/>')
   await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({ state: 'detached' })
   await page.getByRole('button', { name: 'Change image' }).click()
   await chosen.filter({ hasText: 'b.svg' }).getByRole('button').click()
   await expect.poll(() => file('web/site-hero/site-hero.html')).toContain('src="/b.svg"')

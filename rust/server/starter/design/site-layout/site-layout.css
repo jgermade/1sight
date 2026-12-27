@@ -1,0 +1,6 @@
+.bar { display: flex; flex-wrap: wrap; gap: var(--space-small) var(--space); align-items: center; justify-content: space-between; max-width: 1080px; margin: 0 auto; padding: var(--space); }
+.name { font-size: 20px; }
+.links { display: flex; gap: var(--space); }
+.link { padding: 8px 0; color: var(--color-soft); text-decoration: none; }
+.link:hover, .link[aria-current="page"] { color: var(--color-ink); text-decoration: underline; text-underline-offset: 6px; }
+.main { max-width: 1080px; margin: 0 auto; padding: var(--space-large) var(--space); }

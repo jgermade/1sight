@@ -34,7 +34,7 @@ esac
 
   // As they are after publishing them: only what goes in the package.
   project = join(home, 'project')
-  for (const [name, directory] of [['onesight', 'onesight'], [system, `@onesight/${system}`]] as const) {
+  for (const [name, directory] of [['onesight', 'onesight'], ['1sight', '1sight'], [system, `@onesight/${system}`]] as const) {
     const { stdout } = await run('npm', ['pack', '--json', '--pack-destination', home], { cwd: join(packages, name) })
     const to = join(project, 'node_modules', directory)
     await mkdir(to, { recursive: true })
@@ -51,11 +51,14 @@ it('has a package for each system, and one that chooses', async () => {
   expect(main.version).toBe('1.2.3')
   expect(main.optionalDependencies).toEqual({ '@onesight/linux-x64': '1.2.3', '@onesight/linux-arm64': '1.2.3', '@onesight/darwin-arm64': '1.2.3' })
   expect(JSON.parse(await readFile(join(packages, 'linux-arm64/package.json'), 'utf8'))).toMatchObject({ name: '@onesight/linux-arm64', os: ['linux'], cpu: ['arm64'] })
+  const other = JSON.parse(await readFile(join(packages, '1sight/package.json'), 'utf8'))
+  expect([other.version, other.dependencies]).toEqual(['1.2.3', { onesight: '1.2.3' }])
   expect(await readFile(join(project, `node_modules/@onesight/${system}/THIRD-PARTY.txt`), 'utf8')).toBe('others')
 })
 
 it('runs the program with its options, and ends as it ends', async () => {
   expect((await run('node', [launcher(), 'src/design', 'two words'])).stdout).toBe('2 two words\n')
+  expect((await run('node', [join(project, 'node_modules/1sight/1sight.js'), 'create', 'two words'])).stdout).toBe('2 two words\n')
   await expect(run('node', [launcher(), '--fail'])).rejects.toMatchObject({ code: 3 })
 })
 

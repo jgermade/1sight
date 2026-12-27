@@ -9,10 +9,20 @@
   const AppIcon = await import('./AppIcon.html')
   const ComponentThumb = await import('./ComponentThumb.html')
   const NameForm = await import('./NameForm.html')
-  const { arrowsOf, CARD, looseArrow, mapOf, rowPoint } = await import('./flow')
+  const { arrowsOf, CARD, looseArrow, mapOf, rowPoint, SHARED } = await import('./flow')
 
-  $: map = $raw(mapOf(project))
-  $: arrows = $raw(arrowsOf(map.cards))
+  /** The views that show all that they do. */
+  let opened: string[] = []
+  const fold = (view: string): void => { opened = opened.includes(view) ? opened.filter((other) => other !== view) : [...opened, view] }
+  $: map = $raw(mapOf(project, opened))
+  /** The view under the pointer, or the one that a shared link takes to. */
+  let pointed: string | undefined
+  let isShared = false
+  $: focus = pointed ?? chosen
+  const isOf = (view: string | undefined, { from, to }: { from: string; to: string }): boolean => view === from || view === to
+  /** The ones back are only for the view that is looked at: almost every view has some. */
+  $: arrows = $raw(arrowsOf(map.cards).filter((arrow) => !arrow.isBack || isOf(focus, arrow)))
+  $: isFocused = arrows.some((arrow) => isOf(focus, arrow))
 
   /** An arrow that is being pulled. Without an event, which one it is comes after. */
   let pulled: { view: string; event: string | undefined; from: Point; to: Point; over: string | undefined } | undefined
@@ -60,6 +70,11 @@
     if (asked?.event !== undefined) $emit('create', { name, from: { view: asked.view, event: asked.event } })
     asked = undefined
   }
+  /** Chooses one that can be far from here. */
+  const reveal = (view: string): void => {
+    $emit('choose', view)
+    $self(`[data-view="${view}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
+  }
   const pixels = ({ x, y }: Point): string => `left: ${x}px; top: ${y}px`
   const onKeydown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape' || !(asked || pulled)) return
@@ -68,16 +83,17 @@
   }
 </script>
 
-<div class="canvas map" role="group" aria-label="Map" @keydown="onKeydown" @click="$event.target.closest('.map-card, .map-ask') || $emit('choose', undefined)">
+<div class="canvas map" role="group" aria-label="Map" @keydown="onKeydown" @click="$event.target.closest('.map-card, .map-shared, .map-ask') || $emit('choose', undefined)">
   <div class="map-area" :style="`width: ${map.width}px; height: ${map.height}px`">
     <svg class="arrows" :width="map.width" :height="map.height" aria-hidden="true">
       <defs><marker id="arrow-end" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1 7 4 1 7" /></marker></defs>
-      <path :each="arrow in arrows" :key="arrow.key" class="arrow" :class="{ lit: chosen === arrow.from || chosen === arrow.to }" :d="arrow.path" marker-end="url(#arrow-end)" />
+      <path :each="arrow in arrows" :key="arrow.key" class="arrow" :class="{ lit: isOf(focus, arrow), dim: isFocused && !isOf(focus, arrow) }" :d="arrow.path" marker-end="url(#arrow-end)" />
       <path :if="pulled" class="arrow lit" :d="looseArrow(pulled.from, pulled.to)" marker-end="url(#arrow-end)" />
     </svg>
     <article
-      :each="card in map.cards" :key="card.view" class="map-card" :class="{ chosen: card.view === chosen, over: card.view === pulled?.over, lost: !card.isReached }"
+      :each="card in map.cards" :key="card.view" class="map-card" :data-view="card.view" :class="{ chosen: card.view === chosen, over: card.view === pulled?.over || card.view === pointed && !!map.shared && isShared, lost: !card.isReached }"
       :aria-label="card.view" :style="`${pixels(card)}; width: ${CARD.width}px; height: ${card.height}px`"
+      @pointerenter="pointed = card.view" @pointerleave="pointed = undefined"
     >
       <button type="button" class="map-name" :aria-pressed="card.view === chosen" title="Double click to open it" @click="$emit('choose', card.view)" @dblclick="$emit('open', card.view)">
         <span class="name"><AppIcon :if="card.isStart" name="flag" />{{ card.view }}</span><small>{{ card.address }}</small>
@@ -87,12 +103,27 @@
       <button type="button" class="action map-open" @click="$emit('open', card.view)">Open</button>
       <p :if="!card.isReached" class="map-lost">Nothing takes here</p>
       <ul>
-        <li :each="row, index in card.rows" :key="row.key" :class="{ free: !row.to }" :title="`${row.label}: ${row.does}`">
-          <span class="name">{{ row.label }}</span><span class="does">{{ row.does }}</span>
+        <li :each="row, index in card.rows" :key="row.key" :class="{ free: !row.to }" :title="row.isFold ? 'They do not take to another view' : `${row.label}: ${row.does}`">
+          <button :if="row.isFold" type="button" class="fold-row" :aria-expanded="opened.includes(card.view)" @click="fold(card.view)">{{ row.label }}</button>
+          <span :else class="name">{{ row.label }}</span><span :if="row.does" class="does">{{ row.does }}</span>
           <span :if="row.event" class="port" :data-event="row.event" title="Pull to the view that it takes to" @pointerdown="pull($event, card, index)" @pointermove="onPull" @pointerup="leave" @pointercancel="pulled = undefined"></span>
         </li>
       </ul>
     </article>
+    <section :if="map.shared" class="map-shared" aria-label="Shared links" :style="`${pixels(map.shared)}; width: ${CARD.width}px; height: ${map.shared.height}px`">
+      <h3 :style="`height: ${SHARED.head}px`">In almost every view</h3>
+      <div :each="group in map.shared.groups" :key="group.component">
+        <h4 :style="`height: ${SHARED.name}px`" :title="`In ${group.count} of ${map.cards.length} views`">{{ group.component }}</h4>
+        <ul :style="`grid-auto-rows: ${SHARED.line}px`">
+          <li :each="view in group.to" :key="view">
+            <button
+              type="button" :aria-pressed="view === chosen" :title="`It takes to ${view}`" @click="reveal(view)"
+              @pointerenter="pointed = view, isShared = true" @pointerleave="pointed = undefined, isShared = false" @focus="pointed = view, isShared = true" @blur="pointed = undefined, isShared = false"
+            >{{ view }}</button>
+          </li>
+        </ul>
+      </div>
+    </section>
     <div :if="asked" class="map-ask" role="dialog" aria-label="Connect" :style="pixels(asked.at)">
       <div :if="asked.event === undefined" class="which">
         <strong>{{ asked.to === undefined ? `What takes from ${asked.view} to it?` : `What takes to ${asked.to}?` }}</strong>

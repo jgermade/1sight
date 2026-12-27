@@ -5,6 +5,8 @@
   const AppIcon = await import('./AppIcon.html')
   const PickOne = await import('./PickOne.html')
   const { ask } = await import('./api')
+  const CloseButton = await import('./CloseButton.html')
+  const { openDialog } = await import('./dialog')
 
   let people: readonly { email: string; role: Role }[] = []
   /** How many times somebody was added, to have the fields empty again. */
@@ -42,14 +44,14 @@
   }
 
   await $mounted()
-  $self('dialog')?.showModal()
+  openDialog($self('dialog'), () => $emit('close'))
   await attempt(async () => {})
 </script>
 
-<dialog class="window" :aria-label="`People of ${project.name}`" @close="$emit('close')">
+<dialog class="window" :aria-label="`People of ${project.name}`">
   <header>
     <h2>People of {{ project.name }}</h2>
-    <button type="button" class="action" @click="$event.target.closest('dialog').close()">Close</button>
+    <CloseButton />
   </header>
   <p class="hint">Editors change the brands and the apps. Owners also decide who is here, and can delete the project. Administrators of the server can enter everywhere.</p>
   <p :if="problem" class="alert" role="alert">{{ problem }}</p>

@@ -1,7 +1,7 @@
 import { compileProject } from '@onesight/core'
 import type { CompiledProject } from '@onesight/core'
 import { describe, expect, it } from 'vitest'
-import { afterEvent, afterLink, arrowsOf, connect, goTo, mapOf, missingIn, propsOf, startVisit, valueOf } from '../../packages/editor/src/flow.js'
+import { afterEvent, afterLink, arrowsOf, connect, goTo, mapOf, missingIn, propsOf, sharedLinks, startVisit, valueOf } from '../../packages/editor/src/flow.js'
 import { componentItem, componentItems } from '../../packages/editor/src/palette.js'
 
 const view = (name: string, props: string, inside: string, example: object) =>
@@ -33,8 +33,35 @@ it('puts each view after the ones that take to it, and draws an arrow for each w
   const { cards } = mapOf(project)
   expect(cards.map(({ view, isStart, isReached }) => [view, isStart, isReached])).toEqual([['users', true, true], ['detail', false, true], ['lost', false, false]])
   expect(new Set(cards.map(({ x }) => x)).size).toBe(3)
-  expect(cards[0]!.rows.map(({ label, does }) => `${label}: ${does}`).sort()).toEqual(['menu: changes isOpen', 'open: → detail', 'save: your code', 'type: sets text'])
-  expect(arrowsOf(cards).map(({ from, to }) => `${from} ${to}`)).toEqual(['users detail', 'detail users', 'lost users'])
+  expect(cards[0]!.rows.map(({ label, does }) => `${label}: ${does}`)).toEqual(['open: → detail', 'save: your code', '2 changes in the view: '])
+  const open = mapOf(project, ['users']).cards[0]!
+  expect(open.rows.slice(3).map(({ label, does }) => `${label}: ${does}`).sort()).toEqual(['menu: changes isOpen', 'type: sets text'])
+  expect(open.height).toBeGreaterThan(cards[0]!.height)
+  expect(arrowsOf(cards).map(({ from, to, isBack }) => [from, to, isBack])).toEqual([['users', 'detail', false], ['detail', 'users', true], ['lost', 'users', true]])
+})
+
+it('tells once what almost every view links to, and leaves in each one only its own links', () => {
+  const part = (name: string, to: string[]) => ({ html: `<template component="${name}"><nav>${to.map((view) => `<a view="${view}">x</a>`).join('')}</nav></template>`, css: '', fixtures: '{ "default": { "props": {} } }' })
+  const page = (name: string, inside: string) => view(name, '', `<site-header></site-header><site-footer></site-footer>${inside}`, {})
+  const compiled = compileProject({
+    types: '', tokens: '', views: JSON.stringify({ start: 'home', views: { missing: { path: '/404' } } }),
+    components: {
+      'site-header': part('site-header', ['home', 'shop']), 'site-footer': part('site-footer', ['legal', 'privacy']), 'home-hero': part('home-hero', ['shop', 'shop']),
+      home: page('home', '<home-hero></home-hero><a view="shop">s</a>'), shop: page('shop', '<a view="item">i</a><a view="shop">s</a>'), item: page('item', '<a view="shop">s</a>'),
+      legal: page('legal', ''), privacy: page('privacy', ''), missing: page('missing', ''),
+    },
+  })
+  if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics))
+  expect(sharedLinks(compiled.project.flow)).toEqual([{ component: 'site-header', to: ['home', 'shop'], count: 6 }, { component: 'site-footer', to: ['legal', 'privacy'], count: 6 }])
+  const { cards, shared } = mapOf(compiled.project)
+  expect(cards.map(({ view, rows }) => [view, ...rows.map(({ label, to }) => `${label} ${to}`)])).toEqual([
+    ['home', 'link, home-hero shop'], ['shop', 'link item'], ['item', 'link shop'], ['legal'], ['missing'], ['privacy'],
+  ])
+  // Only the footer takes to these, and nobody links to the last one.
+  expect(new Set(cards.slice(3).map(({ x }) => x)).size).toBe(1)
+  expect(cards.every(({ isReached }) => isReached)).toBe(true)
+  expect(shared!.y).toBeGreaterThan(cards[0]!.y + cards[0]!.height)
+  expect(arrowsOf(cards).filter(({ isBack }) => !isBack).map(({ key }) => key)).toEqual(['home shop', 'shop item'])
 })
 
 describe('trying the app', () => {

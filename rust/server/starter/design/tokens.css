@@ -1,0 +1,14 @@
+:root {
+  --color-ink: #1c2333;
+  --color-soft: #5b6478;
+  --color-page: #ffffff;
+  --color-tint: #eef2fa;
+  --color-accent: #3355c4;
+  --color-on-accent: #ffffff;
+  --space-small: 12px;
+  --space: 24px;
+  --space-large: 64px;
+  --radius: 14px;
+  --text-title: clamp(36px, 7vw, 64px);
+  --text-lead: 20px;
+}

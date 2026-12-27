@@ -1,0 +1,25 @@
+<!-- Asks how a new project or a new brand is called. -->
+<script :setup="{ kind, placeholder, problem }: { kind: 'project' | 'brand'; placeholder: string; problem: string | undefined }" lang="ts">
+  const CloseButton = await import('./CloseButton.html')
+  const EntryForm = await import('./EntryForm.html')
+  const { closeDialog, openDialog } = await import('./dialog')
+
+  const WORDS = {
+    project: 'A project has one or more brands, and the apps that use them: a website, a shop, a panel.',
+    brand: 'Its colors, fonts, logos and components are for all the apps that use it.',
+  }
+
+  await $mounted()
+  openDialog($self('dialog'), () => $emit('close'))
+  $self('input')?.focus()
+</script>
+
+<dialog class="window small" :aria-label="`New ${kind}`">
+  <header>
+    <h2>New {{ kind }}</h2>
+    <CloseButton />
+  </header>
+  <p :if="problem" class="alert" role="alert">{{ problem }}</p>
+  <p class="hint">{{ WORDS[kind] }}</p>
+  <EntryForm :label="`New ${kind}`" :placeholder="placeholder" @create="$emit('create', $event.detail)" @cancel="closeDialog()" />
+</dialog>

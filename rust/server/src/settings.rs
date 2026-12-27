@@ -32,7 +32,8 @@ pub struct Settings {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(from = "WrittenExport", rename_all = "camelCase")]
 pub struct ExportSettings {
-    pub to: String,
+    /// Without it, the code is not written here: it is downloaded or it goes to GitHub.
+    pub to: Option<String>,
     #[serde(rename = "as")]
     pub shape: Shape,
     /// The pages of the site, to write there the one that shows all the views.
@@ -76,7 +77,7 @@ enum WrittenExport {
     To(String),
     #[serde(rename_all = "camelCase")]
     Whole {
-        to: String,
+        to: Option<String>,
         #[serde(default, rename = "as")]
         shape: Shape,
         pages: Option<String>,
@@ -93,7 +94,7 @@ impl From<WrittenExport> for ExportSettings {
     fn from(written: WrittenExport) -> Self {
         match written {
             WrittenExport::To(to) => {
-                Self { to, shape: Shape::Components, pages: None, prefix_first: false, end_slash: true, router: None, render: Render::Build }
+                Self { to: Some(to), shape: Shape::Components, pages: None, prefix_first: false, end_slash: true, router: None, render: Render::Build }
             }
             // Astro serves directories, `/team/`. The address of an application is usually without the slash.
             WrittenExport::Whole { to, shape, pages, prefix_first, end_slash, router, render } => {
@@ -230,8 +231,8 @@ pub fn check_export(target: &str, value: &Value, add: &mut impl FnMut(&str, &str
         return;
     }
     let Some(settings) = value.as_object() else { return add("", &expected("string", value)) };
-    if !settings.get("to").is_some_and(Value::is_string) {
-        add("to", &expected("string", settings.get("to").unwrap_or(&Value::Null)));
+    if let Some(to) = settings.get("to").filter(|to| !to.is_string()) {
+        add("to", &expected("string", to));
     }
     let is_web = settings.get("as").is_some_and(|shape| shape == "web");
     let is_application = settings.get("as").is_some_and(|shape| shape == "application");

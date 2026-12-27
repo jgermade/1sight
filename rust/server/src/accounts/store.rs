@@ -116,6 +116,7 @@ fn token(row: &Row<'_>) -> rusqlite::Result<Token> {
 }
 
 const PASSKEY: &str = "SELECT id, email, passkey, name, created, used FROM passkeys";
+const UNDER: &str = "name = ?1 OR substr(name, 1, length(?1) + 1) = ?1 || '/'";
 const TOKEN: &str = "SELECT id, email, project, name, created, used FROM tokens";
 
 impl Store {
@@ -303,6 +304,16 @@ impl Store {
 
     pub fn set_setting(&self, name: &str, value: &str) -> Result<()> {
         self.change("INSERT OR REPLACE INTO settings VALUES (?1, ?2)", [name, value]).map(drop)
+    }
+
+    /// The values of a setting with the name of a path, and of the ones inside of it.
+    pub fn settings_under(&self, name: &str) -> Result<Vec<String>> {
+        self.all(&format!("SELECT value FROM settings WHERE {UNDER}"), [name], |row| row.get(0))
+    }
+
+    /// The same ones.
+    pub fn forget_settings(&self, name: &str) -> Result<()> {
+        self.change(&format!("DELETE FROM settings WHERE {UNDER}"), [name]).map(drop)
     }
 }
 

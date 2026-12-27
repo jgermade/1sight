@@ -1,10 +1,11 @@
 use std::env::ArgsOs;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use onesight_server::assets::{load_assets, load_scripts};
+use onesight_server::create::{self, Asker, CreateError, Wanted, decide, find_design, package_manager};
 use onesight_server::exports::export_to_site;
 use onesight_server::first_screen::{start_home, start_server};
 use onesight_server::http::{Options, start_http};
@@ -16,6 +17,10 @@ use onesight_server::workspace::Workspace;
 use url::Url;
 
 const USAGE: &str = "Usage:
+  onesight
+      Opens the editor of the design that is in this directory.
+  onesight create [<directory>]
+      A new project with its first pages, or a design in the one that is there. See: onesight create --help
   onesight <components directory> [--out <export directory>]
       MCP server over standard input and output.
   onesight <components directory> --editor [--port <port>] [--out <export directory>]
@@ -40,6 +45,8 @@ struct Arguments {
     url: Option<Url>,
     is_server: bool,
     is_export: bool,
+    /// Opens the browser too, in this part of the editor.
+    shown: Option<&'static str>,
 }
 
 fn read_arguments(arguments: ArgsOs) -> Result<Arguments, String> {
@@ -91,6 +98,8 @@ fn main() -> ExitCode {
             println!("{USAGE}");
             return ExitCode::SUCCESS;
         }
+        Some("create") => return answer(create()),
+        None => return answer(open_design()),
         _ => {}
     }
     let arguments = match read_arguments(std::env::args_os()) {
@@ -113,6 +122,83 @@ fn main() -> ExitCode {
     })
 }
 
+fn answer(result: Result<ExitCode, CreateError>) -> ExitCode {
+    result.unwrap_or_else(|error| {
+        match error {
+            CreateError::Refused(message) => eprintln!("{message}"),
+            CreateError::Io(error) => eprintln!("{error}"),
+        }
+        ExitCode::from(2)
+    })
+}
+
+fn is_terminal() -> bool {
+    io::stdin().is_terminal() && io::stdout().is_terminal()
+}
+
+fn create() -> Result<ExitCode, CreateError> {
+    let arguments: Vec<String> = std::env::args().skip(2).collect();
+    if arguments.iter().any(|argument| argument == "--help") {
+        println!("{}", create::USAGE);
+        return Ok(ExitCode::SUCCESS);
+    }
+    let wanted = Wanted::read(arguments).map_err(|message| CreateError::Refused(format!("{message}\n{}", create::USAGE)))?;
+    let (mut input, mut output) = (io::stdin().lock(), io::stdout());
+    let mut asker = Asker { input: &mut input, output: &mut output, is_quiet: wanted.is_quiet || !is_terminal() };
+    let plan = decide(&wanted, &std::env::current_dir()?, &mut asker)?;
+    let is_connected = plan.is_new() || asker.confirm("\nAdd \"npm run design\" to package.json, and the design to .mcp.json for assistants?")?;
+    let manager = package_manager(&plan.directory, std::env::var("npm_config_user_agent").ok().as_deref());
+    let is_installed = is_connected
+        && match wanted.is_installed {
+            Some(is_installed) => is_installed,
+            None => asker.confirm(&format!("Install the packages with {manager}?"))?,
+        };
+    let created = plan.write(is_connected)?;
+    println!("\nThe design is in {}", created.design.display());
+    for note in &created.notes {
+        println!("{note}");
+    }
+    if is_installed {
+        println!();
+        let is_done = std::process::Command::new(manager).arg("install").current_dir(&plan.directory).status().is_ok_and(|status| status.success());
+        if !is_done {
+            println!("\nThe packages are not installed. In {}: {manager} install", plan.directory.display());
+        }
+    }
+    println!("\nIn {}:", plan.directory.display());
+    if is_connected && !is_installed {
+        println!("  {manager} install");
+    }
+    println!("  {}   the editor", if is_connected { "npm run design" } else { "npx 1sight    " });
+    if plan.is_new() && plan.kind != create::Kind::Components {
+        println!("  npm run dev      the site, which follows the editor");
+    }
+    if wanted.is_open == Some(false) || !is_terminal() {
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!();
+    Ok(edit(created.design, Some(if plan.kind == create::Kind::Components { "" } else { "#home" }))?)
+}
+
+fn open_design() -> Result<ExitCode, CreateError> {
+    Ok(edit(find_design(&std::env::current_dir()?)?, is_terminal().then_some(""))?)
+}
+
+/// The editor, in the first port that is free, and in the browser if somebody is there to see it.
+fn edit(directory: PathBuf, shown: Option<&'static str>) -> io::Result<ExitCode> {
+    let port = (4310..4330).find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok()).unwrap_or(4310);
+    serve(&Arguments { directory, port, is_editor: true, shown, ..Arguments::default() })
+}
+
+/// Without a browser the address is in the terminal.
+fn show(address: &str) {
+    let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let none = std::process::Stdio::null;
+    if let Ok(mut child) = std::process::Command::new(program).arg(address).stdin(none()).stdout(none()).stderr(none()).spawn() {
+        std::thread::spawn(move || child.wait());
+    }
+}
+
 fn export(Arguments { directory, .. }: &Arguments) -> io::Result<ExitCode> {
     let exported = export_to_site(directory)?;
     for text in exported.errors.iter().chain(&exported.problems).chain(&exported.warnings) {
@@ -123,8 +209,16 @@ fn export(Arguments { directory, .. }: &Arguments) -> io::Result<ExitCode> {
 }
 
 #[tokio::main]
-async fn serve(Arguments { directory, output, port, is_home, url, .. }: &Arguments) -> io::Result<ExitCode> {
-    let options = Options { output: output.clone(), scripts: Arc::new(load_scripts(None)), assets: Arc::new(load_assets(None)?), home: None };
+async fn serve(Arguments { directory, output, port, is_home, shown, url, .. }: &Arguments) -> io::Result<ExitCode> {
+    let options = Options {
+        output: output.clone(),
+        scripts: Arc::new(load_scripts(None)),
+        assets: Arc::new(load_assets(None)?),
+        home: None,
+        address: None,
+        prefix: String::new(),
+        publisher: None,
+    };
     let listener = listen(*port).await.map_err(|error| match error.kind() {
         io::ErrorKind::AddrInUse => io::Error::other(format!("Port {port} is in use. Choose another with --port.")),
         _ => error,
@@ -143,6 +237,9 @@ async fn serve(Arguments { directory, output, port, is_home, url, .. }: &Argumen
     } else {
         let server = start_http(directory, listener, options).await?;
         println!("Editor: {0}\nMCP:    {0}mcp", server.url);
+        if let Some(place) = shown {
+            show(&format!("{}{place}", server.url));
+        }
         server
     };
     until_stopped().await?;
@@ -166,7 +263,14 @@ async fn until_stopped() -> io::Result<()> {
 
 /// One message per line, answered in order: a change can count on the one before it.
 fn answer_input(Arguments { directory, output, .. }: Arguments) -> io::Result<ExitCode> {
-    let tools = Tools { workspace: Arc::new(Workspace::new(directory)), output, scripts: Arc::new(load_scripts(None)), selections: None };
+    let tools = Tools {
+        workspace: Arc::new(Workspace::new(directory)),
+        output,
+        scripts: Arc::new(load_scripts(None)),
+        selections: None,
+        uploads: None,
+        publisher: None,
+    };
     let mut printer = io::stdout().lock();
     for line in io::stdin().lock().split(b'\n') {
         let line = line?;

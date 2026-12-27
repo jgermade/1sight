@@ -17,6 +17,8 @@ pub struct SiteImage {
 
 /// The images that a page can show.
 const KINDS: [&str; 7] = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".svg"];
+/// What else a site can serve and a design can use.
+const OTHERS: [&str; 7] = [".woff2", ".woff", ".ttf", ".otf", ".mp4", ".webm", ".mp3"];
 const MAX_IMAGES: usize = 2000;
 
 /// Whether a file starts as the ones of its kind.
@@ -30,7 +32,14 @@ fn is_kind(kind: &str, content: &[u8]) -> bool {
         ".jpg" | ".jpeg" => has(b"\xff\xd8\xff", 0),
         ".gif" => has(b"GIF8", 0),
         ".webp" => has(b"RIFF", 0) && has(b"WEBP", 8),
-        ".avif" => has(b"ftyp", 4),
+        ".avif" => has(b"ftyp", 4) && !has(b"ftypisom", 4) && !has(b"ftypmp4", 4),
+        ".mp4" => has(b"ftyp", 4),
+        ".webm" => has(b"\x1a\x45\xdf\xa3", 0),
+        ".mp3" => has(b"ID3", 0) || content.first() == Some(&0xff) && content.get(1).is_some_and(|byte| byte & 0xe0 == 0xe0),
+        ".woff2" => has(b"wOF2", 0),
+        ".woff" => has(b"wOFF", 0),
+        ".ttf" => has(b"\x00\x01\x00\x00", 0) || has(b"true", 0),
+        ".otf" => has(b"OTTO", 0),
         ".svg" => SVG.is_match(&String::from_utf8_lossy(&content[..content.len().min(4096)])),
         _ => false,
     }
@@ -78,15 +87,36 @@ pub fn save_brand_image(site: &Site, name: &str, content: &[u8]) -> Result<Strin
 /// Saves an image in the public directory, in the folder of another one or in `images`. It never
 /// replaces a file: a different one with the same name gets another name.
 pub fn save_image(base: Option<&Path>, name: &str, near: Option<&str>, content: &[u8]) -> Result<String, ImageError> {
+    save(base, name, near, content, "images")
+}
+
+/// The same for what is not an image too: a font, a video or a sound.
+pub fn save_file(site: &Site, name: &str, near: Option<&str>, content: &[u8]) -> Result<String, ImageError> {
+    let base = site.public_directory.as_deref();
+    let given = extension(name);
+    if !OTHERS.contains(&given.as_str()) {
+        return save_image(base, name, near, content);
+    }
+    if !is_kind(&given, content) {
+        return refuse(format!("\"{name}\" does not have what its name says."));
+    }
+    save(base, name, near, content, if matches!(given.as_str(), ".mp4" | ".webm" | ".mp3") { "media" } else { "fonts" })
+}
+
+fn save(base: Option<&Path>, name: &str, near: Option<&str>, content: &[u8], folder: &str) -> Result<String, ImageError> {
     let Some(base) = base else { return refuse("Set \"public\" in onesight.json to add images.") };
     let given = extension(name);
     // Some files say that they are another kind, and the browsers show them anyway.
-    let kind = if is_kind(&given, content) { Some(given.as_str()) } else { KINDS.into_iter().find(|kind| is_kind(kind, content)) };
+    let kind = if (KINDS.contains(&given.as_str()) || folder != "images") && is_kind(&given, content) {
+        Some(given.as_str())
+    } else {
+        KINDS.into_iter().find(|kind| is_kind(kind, content))
+    };
     let Some(kind) = kind else { return refuse(format!("\"{name}\" is not an image that a page can show.")) };
     let stem = Some(slug(name.rsplit_once('.').filter(|_| !given.is_empty()).map_or(name, |(stem, _)| stem), 80))
         .filter(|stem| !stem.is_empty())
         .unwrap_or_else(|| "image".into());
-    let folder = folder_of(base, near)?;
+    let folder = folder_of(base, near, folder)?;
     let mut number = 1;
     loop {
         let suffix = if number == 1 { String::new() } else { format!("-{number}") };
@@ -103,7 +133,7 @@ pub fn save_image(base: Option<&Path>, name: &str, near: Option<&str>, content: 
     }
 }
 
-fn folder_of(base: &Path, near: Option<&str>) -> Result<PathBuf, ImageError> {
+fn folder_of(base: &Path, near: Option<&str>, usual: &str) -> Result<PathBuf, ImageError> {
     let is_plain = |part: &String| !part.is_empty() && !part.starts_with('.') && !part.contains(['/', '\\', '\0']);
     if let Some((folder, _)) = near.and_then(|near| near.strip_prefix('/')?.rsplit_once('/')) {
         let parts: Option<Vec<String>> = folder.split('/').map(|part| decode(part).filter(is_plain)).collect();
@@ -111,9 +141,9 @@ fn folder_of(base: &Path, near: Option<&str>) -> Result<PathBuf, ImageError> {
             return Ok(found);
         }
     }
-    let path = base.join("images");
+    let path = base.join(usual);
     std::fs::create_dir_all(&path)?;
-    within(base, &path).map_or_else(|| refuse("The \"images\" directory is outside the public one."), Ok)
+    within(base, &path).map_or_else(|| refuse(format!("The \"{usual}\" directory is outside the public one.")), Ok)
 }
 
 fn address_of(base: &Path, path: &Path) -> String {

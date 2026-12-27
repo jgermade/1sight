@@ -1,0 +1,23 @@
+{
+  "name": "1sight",
+  "version": "0.0.0",
+  "description": "A visual editor for the components and pages of your sites, over files that are yours, and an MCP server for them.",
+  "license": "(MIT OR Apache-2.0)",
+  "type": "module",
+  "bin": {
+    "1sight": "1sight.js"
+  },
+  "files": [
+    "1sight.js",
+    "LICENSE-*"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jgermade/1sight.git",
+    "directory": "npm/1sight"
+  },
+  "homepage": "https://github.com/jgermade/1sight#readme"
+}

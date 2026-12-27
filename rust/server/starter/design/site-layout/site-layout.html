@@ -1,0 +1,12 @@
+<template component="site-layout" props="name: string; home: string; about: string">
+  <div class="site">
+    <header class="bar">
+      <strong class="name">{name}</strong>
+      <nav class="links">
+        <a view="home" class="link">{home}</a>
+        <a view="about" class="link">{about}</a>
+      </nav>
+    </header>
+    <main class="main"><slot></slot></main>
+  </div>
+</template>

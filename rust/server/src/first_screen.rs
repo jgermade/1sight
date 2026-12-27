@@ -12,18 +12,22 @@ use serde_json::json;
 use tokio::net::TcpListener;
 use url::Url;
 
+use crate::accounts::github::{Asked, Assistants};
 use crate::accounts::store::Role;
 use crate::accounts::{Accounts, Who};
 use crate::entries::{DEPTH, Entry, find_entries};
 use crate::files::{load_project, write};
+use crate::github::changes::Publisher;
 use crate::home::{EntryKind, HomeError, create_entry, read_entries, remove_entry, rename_entry, restore_entry, trashed_path};
 use crate::http::{Editor, Options, limit_of};
 use crate::images::list_brand_images;
 use crate::local::{
-    Access, Answer, MAX_BODY, Problem, Request, Running, Service, not_found, read_json, refused, send, send_asset, send_error, send_json, send_text, serve,
+    Access, Answer, CONTENT_SECURITY_POLICY, MAX_BODY, Problem, Request, Running, Service, not_found, read_json, refused, send, send_asset, send_error,
+    send_json, send_text, serve,
 };
 use crate::paths::{decode, encode_path};
 use crate::site::{Site, load_site};
+use crate::uploads::UPLOAD;
 
 struct FirstScreen {
     root: PathBuf,
@@ -225,7 +229,16 @@ impl FirstScreen {
                 let site = self.site(&entry)?.filter(|(project, _)| can(who, project, Role::Editor));
                 Ok(send_asset(site.and_then(|(_, site)| site.read_file(address))))
             }
-            path => Ok(send_asset(self.options.assets.get(if path == "/" { "/home.html" } else { path }).cloned())),
+            "/" => {
+                let mut answer = send_asset(self.options.assets.get("/home.html").cloned());
+                if self.accounts.is_some() {
+                    // Administrators make the app of GitHub there, and it only takes a form.
+                    let policy = CONTENT_SECURITY_POLICY.replace("form-action 'none'", "form-action https://github.com");
+                    answer.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_str(&policy).map_err(io::Error::other)?);
+                }
+                Ok(answer)
+            }
+            path => Ok(send_asset(self.options.assets.get(path).cloned())),
         }
     }
 
@@ -263,8 +276,11 @@ impl FirstScreen {
                     _ => {}
                 }
                 let path = create_entry(&self.root, kind, &name, &project, brand.as_deref())?;
-                if let Some(accounts) = self.accounts.as_ref().filter(|_| kind == EntryKind::Project) {
-                    accounts.store.forget_project(&path)?;
+                if let Some(accounts) = &self.accounts {
+                    accounts.forget_github(&path)?;
+                    if kind == EntryKind::Project {
+                        accounts.store.forget_project(&path)?;
+                    }
                 }
                 // The screen shows a new project or brand, to make apps in it.
                 let url = if kind == EntryKind::App { Some(address_of(&path)) } else { None };
@@ -275,21 +291,30 @@ impl FirstScreen {
     }
 
     /// The editor of an app or a brand of the screen, for who can enter in its project. It opens when something is asked to it.
-    fn editor(&self, path: &str, who: Option<&Who>) -> io::Result<Option<Arc<Editor>>> {
+    fn editor(&self, path: &str, who: Option<&Who>) -> io::Result<Option<Opened>> {
         let known = lock(&self.editors).get(path).cloned();
         if let Some(opened) = known {
-            return Ok(can(who, &opened.project, Role::Editor).then_some(opened.editor));
+            return Ok(can(who, &opened.project, Role::Editor).then_some(opened));
         }
         let Some(entry) = self.find(path)?.filter(|entry| can(who, &entry.project, Role::Editor)) else { return Ok(None) };
         let mut editors = lock(&self.editors);
         // Somebody else may have opened it meanwhile.
         if let Some(opened) = editors.get(path) {
-            return Ok(Some(Arc::clone(&opened.editor)));
+            return Ok(Some(opened.clone()));
         }
+        let address = self.accounts.as_ref().map(|accounts| accounts.address().to_owned());
+        let publisher = self
+            .accounts
+            .clone()
+            .map(|accounts| -> Arc<dyn Publisher> { Arc::new(Assistants { accounts, path: path.into(), project: entry.project.clone() }) });
         let home = "../".repeat(address_of(path).matches('/').count());
-        let editor = Editor::open(self.root.join(path), Options { output: None, home: Some(home), ..self.options.clone() })?;
-        editors.insert(path.into(), Opened { editor: Arc::clone(&editor), project: entry.project });
-        Ok(Some(editor))
+        let editor = Editor::open(
+            self.root.join(path),
+            Options { output: None, home: Some(home), address, prefix: address_of(path), publisher, ..self.options.clone() },
+        )?;
+        let opened = Opened { editor, project: entry.project };
+        editors.insert(path.into(), opened.clone());
+        Ok(Some(opened))
     }
 
     /// Who is asking, or the answer for who did not enter.
@@ -321,8 +346,13 @@ impl FirstScreen {
         let asked = split_address(request.path()).map(|(path, rest)| (decode(path), String::from(rest)));
         if let Some((path, rest)) = asked {
             let Some(path) = path else { return Ok(not_found()) };
-            let Some(editor) = self.editor(&path, who)? else { return Ok(not_found()) };
+            let Some(Opened { editor, project }) = self.editor(&path, who)? else { return Ok(not_found()) };
             request.url.set_path(&rest);
+            if let (Some(accounts), Some(who)) = (&self.accounts, who)
+                && let Some(answer) = accounts.answer_github(&request, &Asked { path: &path, project: &project, who }, &editor)
+            {
+                return answer;
+            }
             return editor.answer(request);
         }
         if let (Some(accounts), Some(who)) = (&self.accounts, who) {
@@ -349,6 +379,15 @@ impl Service for FirstScreen {
             let (Some(path), Some((who, project))) = (asked, given) else { return send_error(401, "The token is not right.") };
             let is_of_it = self.find(&path)?.is_some_and(|entry| entry.project == project);
             return if is_of_it { self.answer_as(request, Some(&who)) } else { Ok(not_found()) };
+        }
+        // Only an editor that is open can have given it, so nobody makes others open.
+        let sent = split_address(request.path()).filter(|(_, rest)| rest.starts_with(UPLOAD)).map(|(path, rest)| (decode(path), String::from(rest)));
+        if let Some((path, rest)) = sent {
+            let opened = path.and_then(|path| lock(&self.editors).get(&path).cloned());
+            let Some(opened) = opened else { return Ok(not_found()) };
+            let mut request = request;
+            request.url.set_path(&rest);
+            return opened.editor.take_upload(&request);
         }
         let who = self.identify(accounts, &request)?;
         self.answer_as(request, Some(&who))

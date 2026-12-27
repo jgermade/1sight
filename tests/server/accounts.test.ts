@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -221,6 +222,40 @@ it('has tokens for the MCP server of one project', async () => {
   expect(await list('acme/apps/web/-/mcp')).toBe(401)
 })
 
+it('takes the files that an assistant sends, each in its own address', async () => {
+  const ana = await setUp()
+  const { json: { token } } = await ana.ask('api/account/tokens', { name: 'Claude', project: 'acme' })
+  const add = async (given: object): Promise<string> => {
+    const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'add_file', arguments: given } }
+    const { json } = await new Person('').ask('acme/apps/web/-/mcp', message, { Authorization: `Bearer ${token}` })
+    return json.result.content.map(({ text }: { text: string }) => text).join('\n')
+  }
+  // More than what goes in a message, with the same command that it gives.
+  const photo = Buffer.alloc(6_000_000, 7)
+  Buffer.from([0xff, 0xd8, 0xff]).copy(photo)
+  await writeFile(join(folder, 'My photo.jpg'), photo)
+  const said = await add({ name: 'My photo.jpg' })
+  const command = said.split('\n').find((line) => line.startsWith('curl '))!
+  expect(command).toContain(`${server.url}acme/apps/web/-/upload/`)
+  const send = (): Promise<string> => new Promise((done) => { execFile('sh', ['-c', command], { cwd: folder }, (_, out) => { done(out) }) })
+  expect(JSON.parse(await send())).toEqual({ url: '/images/my-photo.jpg' })
+  expect((await readFile(join(folder, 'all/acme/apps/web/public/images/my-photo.jpg'))).equals(photo)).toBe(true)
+  expect(await send()).toContain('That address was used, or it expired')
+
+  // What is wrong can be sent again, and nobody guesses an address.
+  const address = /'(http[^']+)'/.exec(await add({ name: 'inter.woff2' }))![1]!
+  const post = async (to: string, body: string): Promise<[number, string]> => {
+    const answer = await fetch(to, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body })
+    return [answer.status, await answer.text()]
+  }
+  expect(await post(address, '<script>')).toEqual([422, expect.stringContaining('does not have what its name says')])
+  expect(await post(address, 'wOF2 and more')).toEqual([200, '{"url":"/fonts/inter.woff2"}'])
+  expect((await post(address.replace(/[^/]+$/, 'other'), 'wOF2'))[0]).toBe(404)
+  expect((await post(address.replace('acme', 'other'), 'wOF2'))[0]).toBe(404)
+  expect(await add({ name: 'page.html', content: '<html></html>' })).toContain('is not an image that a page can show')
+  expect(await add({ name: 'logo.svg', content: '<svg xmlns="http://www.w3.org/2000/svg"/>' })).toContain('/images/logo.svg')
+})
+
 it('is managed by its administrators', async () => {
   const ana = await setUp()
   const leo = await invite(ana, 'leo@example.com', 'acme', 'editor')
@@ -229,7 +264,7 @@ it('is managed by its administrators', async () => {
   expect(await ana.status('api/accounts', { email: leo.email, isAdmin: true })).toBe(200)
   expect(await leo.status('api/home/create', { kind: 'project', name: 'Mine' })).toBe(200)
   const { json, text } = await leo.ask('api/accounts')
-  expect(json).toEqual({ accounts: [{ email: ana.email, isAdmin: true, projects: [] }, { email: leo.email, isAdmin: true, projects: ['acme'] }], mail: { ...mail(), username: '' } })
+  expect(json).toEqual({ accounts: [{ email: ana.email, isAdmin: true, projects: [] }, { email: leo.email, isAdmin: true, projects: ['acme'] }], mail: { ...mail(), username: '' }, github: null })
   expect(text).not.toContain('password')
   // The mail server changes only if it works.
   expect(await leo.status('api/accounts/mail', { ...mail(), port: 1 })).toBe(422)

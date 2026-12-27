@@ -1,0 +1,12 @@
+<!-- Closes the dialog where it is, or tells it to who has it. -->
+<script :setup="{ label = 'Close' }: { label?: string }" lang="ts">
+  const AppIcon = await import('./AppIcon.html')
+
+  const close = (button: EventTarget | null): void => {
+    const dialog = (button as Element).closest('dialog')
+    if (dialog) dialog.close()
+    else $emit('close')
+  }
+</script>
+
+<button type="button" class="closes" :aria-label="label" title="Close (Escape)" @click="close($event.currentTarget)"><AppIcon name="close" /></button>

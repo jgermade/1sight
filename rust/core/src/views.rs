@@ -200,7 +200,8 @@ pub fn flow_of(components: &IndexMap<String, ComponentModel>, views: &Views) -> 
         reached.extend(flow.iter().filter(|flow| flow.view == name).flat_map(|flow| flow.to.iter().map(|step| step.view.clone())));
     }
     for view in &mut flow {
-        view.is_reached = reached.contains(&view.view);
+        // Who gets to the one of what is not found does not come from a link.
+        view.is_reached = reached.contains(&view.view) || view.address == "/404";
     }
     flow
 }
