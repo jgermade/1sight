@@ -264,8 +264,8 @@ export const startHttp = (directory: string, options: ServerOptions): Promise<Ru
 export const startHome = (directory: string, options: ServerOptions): Promise<RunningServer> => serve('startHome', directory, options)
 
 /** With accounts, at an address of this machine. `code` is the one for the first administrator. */
-export async function startServer(directory: string, port: number, editorDirectory: string): Promise<RunningServer & { readonly code: string | null }> {
-  const { id, url, code } = await callRust<{ id: number; url: string; code: string | null }>('startServer', directory, `http://localhost:${port}`, port, editorDirectory)
+export async function startServer(directory: string, port: number, editorDirectory: string, uploadsLast?: number): Promise<RunningServer & { readonly code: string | null }> {
+  const { id, url, code } = await callRust<{ id: number; url: string; code: string | null }>('startServer', directory, `http://localhost:${port}`, port, editorDirectory, uploadsLast)
   return { url, code, close: () => callRust('close', id) }
 }
 

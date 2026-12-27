@@ -11,7 +11,8 @@ use serde::Deserialize;
 
 /// Before the secret, in the address of an editor.
 pub const UPLOAD: &str = "/upload/";
-const LASTS: Duration = Duration::from_mins(10);
+/// How long an address is good for.
+pub const LASTS: Duration = Duration::from_mins(10);
 const MAX: usize = 200;
 
 /// Where a file goes.
@@ -24,11 +25,14 @@ pub struct Wanted {
     pub brand: bool,
 }
 
-#[derive(Default)]
+/// A file that did not come yet, since when it was asked for.
+pub type Waiting = (Instant, Wanted);
+
 pub struct Uploads {
+    lasts: Duration,
     /// The one of the editor, as the assistant reaches it.
     address: Mutex<String>,
-    waiting: Mutex<HashMap<String, (Instant, Wanted)>>,
+    waiting: Mutex<HashMap<String, Waiting>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -36,6 +40,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Uploads {
+    pub fn new(lasts: Duration) -> Self {
+        Self { lasts, address: Mutex::default(), waiting: Mutex::default() }
+    }
+
     pub fn set_address(&self, address: String) {
         *lock(&self.address) = address;
     }
@@ -43,7 +51,7 @@ impl Uploads {
     /// A new address, that nobody can guess. `None` if there are too many.
     pub fn open(&self, wanted: Wanted) -> Option<String> {
         let mut waiting = lock(&self.waiting);
-        waiting.retain(|_, (since, _)| since.elapsed() < LASTS);
+        waiting.retain(|_, (since, _)| since.elapsed() < self.lasts);
         if waiting.len() >= MAX {
             return None;
         }
@@ -56,12 +64,12 @@ impl Uploads {
     }
 
     /// It stops waiting, so that two do not use the same.
-    pub fn take(&self, secret: &str) -> Option<Wanted> {
-        lock(&self.waiting).remove(secret).filter(|(since, _)| since.elapsed() < LASTS).map(|(_, wanted)| wanted)
+    pub fn take(&self, secret: &str) -> Option<Waiting> {
+        lock(&self.waiting).remove(secret).filter(|(since, _)| since.elapsed() < self.lasts)
     }
 
-    /// What was sent was not right, and it can be sent again.
-    pub fn give_back(&self, secret: &str, wanted: Wanted) {
-        lock(&self.waiting).insert(secret.into(), (Instant::now(), wanted));
+    /// What was sent was not right, and it can be sent again in the time that is left.
+    pub fn give_back(&self, secret: &str, waiting: Waiting) {
+        lock(&self.waiting).insert(secret.into(), waiting);
     }
 }

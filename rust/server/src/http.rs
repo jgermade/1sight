@@ -5,6 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::http::{Method, Response, header};
@@ -58,6 +59,8 @@ pub struct Options {
     /// Where the editor is from the address of the server.
     pub prefix: String,
     pub publisher: Option<Arc<dyn Publisher>>,
+    /// How long an address to send a file is good for.
+    pub uploads_last: Duration,
 }
 
 const MAX_IMAGE: usize = 30_000_000;
@@ -195,7 +198,7 @@ impl Editor {
         let scripts = Arc::clone(&options.scripts);
         let workspace = Arc::new(Workspace::new(&directory));
         let selections = Arc::new(Selections::default());
-        let uploads = Arc::new(Uploads::default());
+        let uploads = Arc::new(Uploads::new(options.uploads_last));
         let tools = Tools {
             workspace: Arc::clone(&workspace),
             output: options.output.clone(),
@@ -525,16 +528,17 @@ impl Editor {
     /// Takes a file of an assistant. Its address is what lets it in.
     pub fn take_upload(&self, request: &Request) -> Answer {
         let secret = request.path().strip_prefix(UPLOAD).unwrap_or_default();
-        let Some(wanted) = self.uploads.take(secret).filter(|_| request.method == Method::POST) else {
+        let taken = if request.method == Method::POST { self.uploads.take(secret) } else { None };
+        let Some(waiting) = taken else {
             return send_error(404, "That address was used, or it expired. Ask for another one with add_file.");
         };
         let too_large = format!("A file cannot have more than {} MB.", MAX_IMAGE / 1_000_000);
         let saved = body_of(request, "application/octet-stream", "The body must be the file, with Content-Type: application/octet-stream.", &too_large)
-            .and_then(|content| save_wanted(&*self.site()?, &wanted, content).map_err(|message| refused(422, &message)));
+            .and_then(|content| save_wanted(&*self.site()?, &waiting.1, content).map_err(|message| refused(422, &message)));
         match saved {
             Ok(url) => send_json(200, &json!({ "url": url })),
             Err(problem) => {
-                self.uploads.give_back(secret, wanted);
+                self.uploads.give_back(secret, waiting);
                 Err(problem)
             }
         }

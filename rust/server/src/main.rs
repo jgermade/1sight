@@ -13,6 +13,7 @@ use onesight_server::local::listen;
 use onesight_server::mcp;
 use onesight_server::paths::resolve;
 use onesight_server::tools::Tools;
+use onesight_server::uploads::LASTS;
 use onesight_server::workspace::Workspace;
 use url::Url;
 
@@ -218,6 +219,7 @@ async fn serve(Arguments { directory, output, port, is_home, shown, url, .. }: &
         address: None,
         prefix: String::new(),
         publisher: None,
+        uploads_last: LASTS,
     };
     let listener = listen(*port).await.map_err(|error| match error.kind() {
         io::ErrorKind::AddrInUse => io::Error::other(format!("Port {port} is in use. Choose another with --port.")),
