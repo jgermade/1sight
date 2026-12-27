@@ -7,6 +7,7 @@
   const OF_CHART = new Set(['kind', 'values', 'of', 'stacked', 'min', 'max', 'labels', 'ticks', 'aria-label'])
   const { BOOLEAN_ATTRIBUTES } = await import('@onesight/core')
   const { textOf, textSource } = await import('./tree')
+  const { hasWords } = await import('./languages')
 
   $: text = node.type === 'element' && node.name === 'chart' ? undefined : textOf(node)
   $: signature = node.type === 'element' && node.name.includes('-') ? $raw(project?.components.get(node.name)?.props) : undefined
@@ -41,6 +42,9 @@
   <h3>Text</h3>
   <ValueField label="Content" look="stacked content" :now="text" :multiline="true" @commit="setText($event.detail)" />
   <p class="hint">Write {name} to show a property, which is created if it is new.</p>
+</section>
+<section :if="hasWords(node)" class="group">
+  <button type="button" class="action" title="Take it to the files with the texts, which have one for each language" @click="$emit('translate')">{{ text === undefined ? 'Translate its texts' : 'Translate this text' }}</button>
 </section>
 <section :if="node.type === 'element'" class="group">
   <h3>{{ signature ? 'Properties' : 'Attributes' }}</h3>

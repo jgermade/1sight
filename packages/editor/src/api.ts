@@ -7,7 +7,7 @@ export function leftOut(response: Response): boolean {
 /** What the server answers, or an error that people can read. With a body, it changes something. */
 export async function ask<Answer = unknown>(path: string, body?: unknown): Promise<Answer> {
   const response = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    .catch(() => { throw new Error('There is no connection with onesight.') })
+    .catch(() => { throw new Error('There is no connection with 1sight.') })
   const answer = (await response.json().catch(() => ({ error: 'It could not be done. The onesight process tells why.' }))) as Answer | { error: string }
   if (typeof answer === 'object' && answer !== null && 'error' in answer) throw new Error(answer.error)
   return answer as Answer

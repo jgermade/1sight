@@ -251,7 +251,7 @@ jobs:
         run: |
           gh release create "${TAG}" artifacts/* \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "onesight ${TAG}" \
+            --title "1sight ${TAG}" \
             --generate-notes
 
   # `npx onesight`: a package that chooses, and one for each system with the program. It is off until the variable
@@ -326,7 +326,7 @@ jobs:
       - name: Image name
         id: name
         shell: bash
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "${GITHUB_OUTPUT}"
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/onesight" >> "${GITHUB_OUTPUT}"
       - name: Build and push by digest
         id: build
         uses: docker/build-push-action@v6
@@ -389,7 +389,7 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -euo pipefail
-          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/onesight"
           sources=()
           for f in "${RUNNER_TEMP}/digests"/*; do
             d="$(basename "$f")"
@@ -493,5 +493,5 @@ jobs:
             echo
             echo "\`helm install onesight ${REPO}/onesight --version ${VERSION}\`"
             echo
-            echo "\`${CHART_REF}\`, signed with cosign; runs \`ghcr.io/${GITHUB_REPOSITORY,,}@${IMAGE_DIGEST}\`."
+            echo "\`${CHART_REF}\`, signed with cosign; runs \`ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/onesight@${IMAGE_DIGEST}\`."
           } >> "${GITHUB_STEP_SUMMARY}"

@@ -17,6 +17,8 @@
   const AppIcon = await import('./AppIcon.html')
   const ValueField = await import('./ValueField.html')
   const WordsField = await import('./WordsField.html')
+  const PickOne = await import('./PickOne.html')
+  const { picks } = await import('./choices')
   const { textsOf } = await import('./data')
   const { layoutsOf, putInside, takeOut } = await import('./layout')
   const { layoutItems } = await import('./palette')
@@ -83,6 +85,13 @@
   $: given = $raw((model?.props ?? []).filter(isOfLayout))
   const KINDS = [{ name: 'Text', type: 'string' }, { name: 'Number', type: 'number' }, { name: 'Yes or no', type: 'boolean' }] as const
   let isAdding = false
+  const YES_OR_NO = [{ value: 'true', label: 'yes' }, { value: 'false', label: 'no' }]
+  /** Where a property comes from. */
+  const originsOf = (canBeParam: boolean, canBeState: boolean) => [
+    { value: 'data', label: 'Your data' },
+    ...(canBeParam ? [{ value: 'param', label: 'Who goes to it' }] : []),
+    ...(canBeState ? [{ value: 'state', label: 'Changes in it' }] : []),
+  ]
   let added = { name: '', type: 'string', origin: 'param' }
   const add = (): void => {
     const words = added.name.trim().split(/[^A-Za-z0-9]+/).filter(Boolean)
@@ -117,10 +126,7 @@
           <button :if="one.canLeave" type="button" class="remove" :aria-label="`Take it out of ${one.name}`" title="What is inside stays" @click="change(...takeOut(index))">×</button>
         </li>
       </ul>
-      <select :if="layouts.length > 0" aria-label="Put it inside" :value="chosenLayout" @change="enterLayout($event.target.value)">
-        <option value="">{{ around.length > 0 ? 'Put all inside…' : 'Nothing' }}</option>
-        <option :each="name in layouts" :key="name">{{ name }}</option>
-      </select>
+      <PickOne :if="layouts.length > 0" label="Put it inside" :now="chosenLayout" :options="[{ value: '', label: around.length > 0 ? 'Put all inside…' : 'Nothing' }, ...picks(layouts)]" @pick="enterLayout($event.detail)" />
     </div>
     <p :if="project.views.start === view" class="hint">It is the first one that the app shows.</p>
     <p :if="flow && !flow.isReached" class="hint">Nothing takes here from the first view.</p>
@@ -138,28 +144,20 @@
     <form :if="isAdding" class="variant" aria-label="New property" @submit.prevent="add">
       <label>Name <input :value="added.name" autocomplete="off" spellcheck="false" placeholder="id" @input="added.name = $event.target.value"></label>
       <label>Kind
-        <select :value="added.type" @change="added.type = $event.target.value"><option :each="kind in KINDS" :key="kind.type" :value="kind.type">{{ kind.name }}</option></select>
+        <PickOne :now="added.type" :options="KINDS.map(({ type, name }) => ({ value: type, label: name }))" @pick="added.type = $event.detail" />
       </label>
       <label>From
-        <select :value="added.origin" @change="added.origin = $event.target.value">
-          <option :if="added.type !== 'boolean'" value="param">Who goes to it</option><option value="state">Changes in it</option><option value="data">Your data</option>
-        </select>
+        <PickOne :now="added.type === 'boolean' && added.origin === 'param' ? 'state' : added.origin" :options="originsOf(added.type !== 'boolean', true)" @pick="added.origin = $event.detail" />
       </label>
       <button type="submit" class="action">Add</button>
     </form>
     <div :each="prop in needed" :key="prop.name" class="origin">
       <label class="value" :title="printType(prop.type)"><span>{{ prop.name }}</span>
-        <select :value="originOf(prop)" :aria-label="`Where ${prop.name} comes from`" @change="setOrigin(prop, $event.target.value)">
-          <option value="data">Your data</option>
-          <option :if="canBeGiven(prop) || originOf(prop) === 'param'" value="param">Who goes to it</option>
-          <option :if="canChange(prop) || originOf(prop) === 'state'" value="state">Changes in it</option>
-        </select>
+        <PickOne :now="originOf(prop)" :label="`Where ${prop.name} comes from`" :options="originsOf(canBeGiven(prop) || originOf(prop) === 'param', canChange(prop) || originOf(prop) === 'state')" @pick="setOrigin(prop, $event.detail)" />
         <button :if="!isUsed(prop)" type="button" class="remove" :aria-label="`Remove ${prop.name}`" title="Nothing in the view uses it" @click="change({ op: 'removeProp', name: prop.name })">×</button>
       </label>
       <label :if="originOf(prop) === 'state' && canChange(prop)" class="value given"><span>Starts as</span>
-        <select :if="prop.type.kind === 'boolean' || prop.type.kind === 'union'" :value="String(settings.state?.[prop.name])" :aria-label="`${prop.name} starts as`" @change="setFirst(prop, $event.target.value)">
-          <option :each="value in prop.type.kind === 'union' ? prop.type.values : ['true', 'false']" :key="value" :value="value">{{ prop.type.kind === 'union' ? value : value === 'true' ? 'yes' : 'no' }}</option>
-        </select>
+        <PickOne :if="prop.type.kind === 'boolean' || prop.type.kind === 'union'" :now="String(settings.state?.[prop.name])" :label="`${prop.name} starts as`" :options="prop.type.kind === 'union' ? picks(prop.type.values) : YES_OR_NO" @pick="setFirst(prop, $event.detail)" />
         <input :else :value="String(settings.state?.[prop.name] ?? '')" :aria-label="`${prop.name} starts as`" autocomplete="off" @change="setFirst(prop, $event.target.value)">
       </label>
     </div>

@@ -11,6 +11,8 @@
     isView?: boolean
   }
 
+  const PickOne = await import('./PickOne.html')
+  const { picks } = await import('./choices')
   const { componentName, viewName } = await import('./names')
 
   let uses: Uses | undefined
@@ -57,13 +59,10 @@
   <p class="hint">{{ reach }}{{ isBlocked ? (isView ? ' Take that away first.' : ' Take it out of there first.') : '' }}</p>
   <label :if="needsOther">
     Use in its place
-    <select :value="instead" @change="instead = $event.target.value">
-      <option value="" disabled>Choose one</option>
-      <option :each="other in others" :key="other">{{ other }}</option>
-    </select>
+    <PickOne :now="instead" :options="[{ value: '', label: 'Choose one', isDisabled: true }, ...picks(others ?? [])]" @pick="instead = $event.detail" />
   </label>
   <p :if="uses && uses.outside.length > 0 && !isBlocked" class="outside">
-    Change it by hand in {{ list(uses.outside.slice(0, 5)) }}{{ uses.outside.length > 5 ? ` and ${uses.outside.length - 5} more` : '' }}: that code is not of onesight.
+    Change it by hand in {{ list(uses.outside.slice(0, 5)) }}{{ uses.outside.length > 5 ? ` and ${uses.outside.length - 5} more` : '' }}: that code is not of 1sight.
   </p>
   <span class="buttons">
     <button :if="!isBlocked" type="submit" class="action primary" :disabled="!canChange">{{ what === 'rename' ? 'Rename' : needsOther ? 'Replace and delete' : 'Delete' }}</button>

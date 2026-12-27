@@ -1,5 +1,7 @@
 <!-- `suggestions` are for who starts from nothing, and `layouts` are the components that a view can be in. With a `brand`, a component can be for all of its apps. -->
 <script :setup="{ kind, suggestions, layouts, brand }: { kind: 'component' | 'view'; suggestions?: readonly string[]; layouts?: readonly string[]; brand?: string }" lang="ts">
+  const PickOne = await import('./PickOne.html')
+  const { picks } = await import('./choices')
   const { componentName, viewName } = await import('./names')
   const nameOf = (text: string): string => (kind === 'view' ? viewName(text) : componentName(text))
   let typed = ''
@@ -21,10 +23,7 @@
   <small :if="name !== '' && name !== typed.trim()">It will be “{{ name }}”.</small>
   <label :if="layouts && layouts.length > 0" class="layout">
     Inside
-    <select :value="layout" @change="layout = $event.target.value">
-      <option value="">Nothing</option>
-      <option :each="other in layouts" :key="other">{{ other }}</option>
-    </select>
+    <PickOne :now="layout" :options="[{ value: '', label: 'Nothing' }, ...picks(layouts)]" @pick="layout = $event.detail" />
   </label>
   <label :if="brand !== undefined" class="for-brand"><input type="checkbox" :checked="isForBrand" @change="isForBrand = $event.target.checked"> For all the apps of {{ brand }}</label>
   <div :if="suggestions" class="suggestions" role="group" aria-label="To start with">

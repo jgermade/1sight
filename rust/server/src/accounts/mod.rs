@@ -234,7 +234,7 @@ impl Accounts {
     fn with(store: Store, url: &Url) -> io::Result<(Self, Option<String>)> {
         let wrong = |error: webauthn_rs::prelude::WebauthnError| io::Error::other(format!("Passkeys do not work with that address: {error}"));
         let host = url.host_str().unwrap_or_default();
-        let webauthn = WebauthnBuilder::new(host, url).and_then(|builder| builder.rp_name("onesight").build()).map_err(wrong)?;
+        let webauthn = WebauthnBuilder::new(host, url).and_then(|builder| builder.rp_name("1sight").build()).map_err(wrong)?;
         let token = if store.has_admin()? { None } else { Some(secret()) };
         let setup = token.as_deref().map(|token| Setup { token: hash(token), expires: now() + SETUP_LASTS, pending: None });
         let accounts = Self {
@@ -366,8 +366,8 @@ impl Accounts {
     fn mail_code(&self, mail: &MailServer, email: &str, code: &str) -> Result<(), String> {
         let (address, minutes) = (&self.address, CODE_LASTS / MINUTE);
         let text =
-            format!("{code} is your code to enter in onesight, at {address}\n\nIt lasts {minutes} minutes. If you did not ask for it, ignore this mail.\n");
-        mail.send(email, &format!("{code} is your code for onesight"), text)
+            format!("{code} is your code to enter in 1sight, at {address}\n\nIt lasts {minutes} minutes. If you did not ask for it, ignore this mail.\n");
+        mail.send(email, &format!("{code} is your code for 1sight"), text)
     }
 
     fn mail_server(&self) -> io::Result<Option<MailServer>> {
@@ -565,8 +565,8 @@ impl Accounts {
     fn invite(&self, email: &str, from: &str, project: &str) -> Result<(), String> {
         let mail = self.mail_server().map_err(|error| error.to_string())?.ok_or("There is no mail server.")?;
         let address = &self.address;
-        let text = format!("{from} shares the project \"{project}\" of onesight with you.\n\nEnter with this email at {address}\n");
-        mail.send(email, "A project of onesight for you", text)
+        let text = format!("{from} shares the project \"{project}\" of 1sight with you.\n\nEnter with this email at {address}\n");
+        mail.send(email, "A project of 1sight for you", text)
     }
 
     fn show_accounts(&self) -> Answer {
@@ -602,8 +602,8 @@ impl Accounts {
         {
             mail.password = old.password;
         }
-        let text = format!("The mail of onesight, at {}, comes from here now.\n", self.address);
-        mail.send(&who.email, "The mail of onesight works", text).map_err(|error| refused(422, &error))?;
+        let text = format!("The mail of 1sight, at {}, comes from here now.\n", self.address);
+        mail.send(&who.email, "The mail of 1sight works", text).map_err(|error| refused(422, &error))?;
         self.store.set_setting(MAIL, &serde_json::to_string(&mail).map_err(io::Error::from)?)?;
         send_json(200, &json!({}))
     }

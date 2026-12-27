@@ -117,6 +117,13 @@ pub fn add_data(result: &mut ExportResult, source: &ProjectSource, pages: &[Page
             Err(problem) => result.warnings.push(format!("{name}: {problem}")),
         }
     }
+    let Some(content) = source.content.as_ref().filter(|_| !pages.is_empty()) else { return };
+    for (language, pending) in &content.pending {
+        let count = pending.len();
+        let texts = if count == 1 { "1 text is".into() } else { format!("{count} texts are") };
+        let first = content.languages.first().map(String::as_str).unwrap_or_default();
+        result.warnings.push(format!("{language}: {texts} not translated, and shown in {first}."));
+    }
 }
 
 fn print_data(name: &str, data: &Value, states: &[&str]) -> String {

@@ -138,6 +138,14 @@ impl LoadedSettings {
             format!("{SETTINGS}: {reason}.")
         })
     }
+
+    /// The path of something that does not exist, if it would be in the root.
+    pub fn locate_new(&self, path: &str) -> Option<PathBuf> {
+        let wanted = resolve(&self.directory, path);
+        let there = wanted.ancestors().find(|place| place.exists())?;
+        let rest = wanted.strip_prefix(there).ok()?;
+        within(&self.root, there).filter(|_| !rest.as_os_str().is_empty() && Path::new(path).is_relative()).map(|there| there.join(rest))
+    }
 }
 
 /// Reads the `onesight.json` of a components directory. What is wrong in it goes to `problems`.
@@ -266,10 +274,9 @@ fn check_content(value: &Value, add: &mut impl FnMut(&str, &str)) {
     }
     let languages = content.get("languages").unwrap_or(&missing);
     check_texts("content languages", languages, add);
-    let is_code = |code: &str| !code.is_empty() && code.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
     match languages.as_array() {
         Some(items) if items.is_empty() => add("content languages", "It has at least one language."),
-        Some(items) if items.iter().filter_map(Value::as_str).any(|code| !is_code(code)) => {
+        Some(items) if items.iter().filter_map(Value::as_str).any(|code| !is_language(code)) => {
             add("content languages", "A language has only letters, digits, \"_\" and \"-\".");
         }
         _ => {}
@@ -277,6 +284,10 @@ fn check_content(value: &Value, add: &mut impl FnMut(&str, &str)) {
     for key in content.keys().filter(|key| !matches!(key.as_str(), "path" | "languages")) {
         add("content", &format!("Unrecognized key: \"{key}\""));
     }
+}
+
+pub fn is_language(code: &str) -> bool {
+    !code.is_empty() && code.len() <= 35 && code.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
 }
 
 fn expected(kind: &str, value: &Value) -> String {

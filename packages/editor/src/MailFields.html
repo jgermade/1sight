@@ -1,6 +1,9 @@
 <!-- The server that sends the mail. `mailIn` reads what is typed. -->
 <script :setup="{ mail }: { mail?: Omit<MailServer, 'password'> | null }" lang="ts">
   import type { MailServer } from './api'
+
+  const PickOne = await import('./PickOne.html')
+  const CONNECTIONS = [{ value: 'starttls', label: 'STARTTLS', detail: '587' }, { value: 'tls', label: 'TLS', detail: '465' }, { value: 'none', label: 'Not encrypted' }]
 </script>
 
 <div class="form">
@@ -15,11 +18,7 @@
   <div class="two halves">
     <label>The mail comes from<input name="from" type="email" required placeholder="onesight@example.com" :value="mail?.from ?? ''"></label>
     <label>Connection
-      <select name="tls">
-        <option value="starttls" :selected="(mail?.tls ?? 'starttls') === 'starttls'">STARTTLS (587)</option>
-        <option value="tls" :selected="mail?.tls === 'tls'">TLS (465)</option>
-        <option value="none" :selected="mail?.tls === 'none'">Not encrypted</option>
-      </select>
+      <PickOne name="tls" :now="mail?.tls" :options="CONNECTIONS" />
     </label>
   </div>
 </div>

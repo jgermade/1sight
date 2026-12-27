@@ -73,6 +73,12 @@ export function withFixtureList(fixture: Fixture, path: DataPath, change: ListCh
   return withFixtureValue(fixture, path, changedList(memberAt(fixture.props, path) as unknown[], change))
 }
 
+/** A text of the site in a language, if it has it. */
+export function readText(source: Extract<ValueSource, { kind: 'content' }>, content: ProjectContent | undefined, language: string): string | undefined {
+  const text = tryRead(source, content, language)
+  return typeof text === 'string' ? text : undefined
+}
+
 function tryRead(source: Extract<ValueSource, { kind: 'content' }>, content: ProjectContent | undefined, language: string | undefined): unknown {
   try {
     return readContent(source, content, language)

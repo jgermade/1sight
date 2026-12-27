@@ -1,6 +1,6 @@
 name: Pages
 
-# The landing page, which is made with onesight: https://jgermade.github.io/onesight/
+# The landing page, which is made with 1sight: https://jgermade.github.io/1sight/
 on:
   push:
     branches:

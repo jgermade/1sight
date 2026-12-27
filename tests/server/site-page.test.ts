@@ -27,7 +27,7 @@ beforeAll(async () => {
     env: { ...env, NODE_ENV: 'production', ASTRO_TELEMETRY_DISABLED: '1' },
   })
   server = createServer(async ({ url }, response) => {
-    const path = url!.replace(/^\/onesight\//, '').replace(/^$/, 'index.html')
+    const path = url!.replace(/^\/1sight\//, '').replace(/^$/, 'index.html')
     const content = await readFile(join(site, 'dist', path)).catch(() => undefined)
     response.writeHead(content ? 200 : 404, { 'Content-Type': types[extname(path)] ?? 'application/octet-stream' }).end(content)
   })
@@ -37,7 +37,7 @@ beforeAll(async () => {
   page = await context.newPage()
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('response', (response) => { if (response.status() >= 400) errors.push(response.url()) })
-  await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/onesight/`)
+  await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/1sight/`)
 }, 120_000)
 afterAll(async () => {
   await browser?.close()

@@ -13,6 +13,102 @@ pub struct ProjectContent {
     pub languages: Vec<String>,
     /// By language and by path of the file, which is the same in every language.
     pub files: IndexMap<String, IndexMap<String, Value>>,
+    /// The words that each language takes from the first one, because it lacks them.
+    #[serde(default)]
+    pub pending: IndexMap<String, Vec<ContentReference>>,
+}
+
+impl ProjectContent {
+    /// With what each language lacks filled with the first one.
+    pub fn new(languages: Vec<String>, mut files: IndexMap<String, IndexMap<String, Value>>) -> Self {
+        let mut pending = IndexMap::new();
+        let base = languages.first().and_then(|base| files.get(base)).cloned().unwrap_or_default();
+        for language in languages.iter().skip(1) {
+            let own = files.entry(language.clone()).or_default();
+            let mut lacks = Vec::new();
+            for (file, base) in &base {
+                let mut found = Vec::new();
+                let filled = fill(own.get(file), base, &mut Vec::new(), &mut found);
+                own.extend(filled.map(|filled| (file.clone(), filled)));
+                lacks.extend(found.into_iter().map(|key| ContentReference { file: file.clone(), key }));
+            }
+            if !lacks.is_empty() {
+                pending.insert(language.clone(), lacks);
+            }
+        }
+        Self { languages, files, pending }
+    }
+
+    pub fn is_pending(&self, language: &str, reference: &ContentReference) -> bool {
+        self.pending.get(language).is_some_and(|pending| pending.contains(reference))
+    }
+}
+
+/// Whether a text is words, which change with the language: not a code, a number or an address.
+fn is_words(name: Option<&String>, text: &str) -> bool {
+    if !text.contains(char::is_alphabetic) || name.is_some_and(|name| matches!(name.as_str(), "id" | "slug" | "icon")) {
+        return false;
+    }
+    let is_one = !text.contains(|c: char| c.is_whitespace() || c == '<');
+    let is_address = text.contains(['/', '@']) || text.starts_with(['#', '.']) || text.trim_end_matches(['.', '…']).contains('.');
+    !(is_one && is_address)
+}
+
+/// The words in a value, by their place in it.
+fn words_in(value: &Value, place: &mut Vec<String>, found: &mut Vec<Vec<String>>) {
+    let mut visit = |name: String, item: &Value| {
+        place.push(name);
+        words_in(item, place, found);
+        place.pop();
+    };
+    match value {
+        Value::Array(items) => items.iter().enumerate().for_each(|(index, item)| visit(index.to_string(), item)),
+        Value::Object(object) => object.iter().for_each(|(name, item)| visit(name.clone(), item)),
+        Value::String(text) if is_words(place.last(), text) => found.push(place.clone()),
+        _ => {}
+    }
+}
+
+/// A value of a language with what it lacks, whose words go to `found`.
+fn fill(own: Option<&Value>, base: &Value, place: &mut Vec<String>, found: &mut Vec<Vec<String>>) -> Option<Value> {
+    let mut inside = |name: &str, own: Option<&Value>, base: &Value| {
+        place.push(name.into());
+        let filled = fill(own, base, place, found);
+        place.pop();
+        filled
+    };
+    match (own, base) {
+        (None | Some(Value::Null), _) => {
+            let before = found.len();
+            words_in(base, place, found);
+            // Deep in a value, something that is not words can be left out on purpose.
+            (own.is_some() || place.len() < 2 || found.len() > before).then(|| base.clone())
+        }
+        (Some(Value::Object(own)), Value::Object(base)) => {
+            let mut filled = own.clone();
+            for (name, base) in base {
+                if let Some(value) = inside(name, own.get(name), base) {
+                    filled.insert(name.clone(), value);
+                }
+            }
+            Some(filled.into())
+        }
+        // One with other items is another list.
+        (Some(Value::Array(own)), Value::Array(base)) if own.len() == base.len() => {
+            Some(own.iter().zip(base).enumerate().map(|(index, (own, base))| inside(&index.to_string(), Some(own), base).unwrap_or_default()).collect())
+        }
+        _ => own.cloned(),
+    }
+}
+
+/// A copy without its words, for who translates them.
+pub fn without_words(value: &Value, name: Option<&String>) -> Value {
+    match value {
+        Value::Array(items) => items.iter().map(|item| without_words(item, None)).collect(),
+        Value::Object(object) => object.iter().map(|(name, item)| (name.clone(), without_words(item, Some(name)))).collect(),
+        Value::String(text) if is_words(name, text) => Value::Null,
+        _ => value.clone(),
+    }
 }
 
 /// A value in a content file: `{ "$content": "components/Hero.yml#buttons.contact" }`.
@@ -95,7 +191,7 @@ pub fn read_content<'a>(
     member_at(data, key).filter(|found| !found.is_null()).ok_or_else(|| ContentError(format!("There is no \"{}\" in \"{file}\".", key.join("."))))
 }
 
-fn member_at<'a>(value: &'a Value, path: &[String]) -> Option<&'a Value> {
+pub fn member_at<'a>(value: &'a Value, path: &[String]) -> Option<&'a Value> {
     path.iter().try_fold(value, |current, name| match current {
         Value::Object(object) => object.get(name),
         Value::Array(items) => {

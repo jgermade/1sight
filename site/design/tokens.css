@@ -3,6 +3,8 @@
   --color-accent: light-dark(#345c96, #a3c2ec);
   --color-on-accent: light-dark(#ffffff, #14203a);
   --color-orange: #f5b88f;
+  --color-logo: light-dark(#15131f, #f7f6f2);
+  --color-logo-one: light-dark(#5b47f5, #9d8fff);
   --color-tint: light-dark(#d7e3f2, #1d2a40);
   --color-sand: light-dark(#eef3f9, #18202e);
   --color-page: light-dark(#ffffff, #131924);

@@ -27,7 +27,7 @@ afterEach(async () => {
 
 async function setUp(): Promise<void> {
   await page.goto(own.url)
-  await page.getByRole('heading', { name: 'Set up this onesight' }).waitFor()
+  await page.getByRole('heading', { name: 'Set up this 1sight' }).waitFor()
   await page.getByLabel('Setup code').fill(own.code!)
   await page.getByLabel('Your email').fill('ana@example.com')
   await page.getByLabel('Mail server').fill('127.0.0.1')
@@ -84,7 +84,7 @@ it('sets a server up, and shares a project with a person', async () => {
   await accounts.getByRole('button', { name: 'Delete the account', exact: true }).click()
   await expect.poll(() => accounts.getByRole('listitem').count()).toBe(1)
   await other.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await other.getByRole('heading', { name: 'Enter in onesight' }).waitFor()
+  await other.getByRole('heading', { name: 'Enter in 1sight' }).waitFor()
   await context.close()
 
   // Nobody is left without an administrator.
@@ -110,7 +110,7 @@ it('enters with a passkey', async () => {
   const token = account.getByRole('form', { name: 'New token' })
   await token.getByLabel('Name').fill('Claude')
   await token.getByLabel('Project').selectOption('acme')
-  await token.getByRole('button').click()
+  await token.getByRole('button', { name: 'Create a token' }).click()
   const command = (await account.locator('.command').textContent())!
   const list = await fetch(`${own.url}acme/apps/web/-/mcp`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: /Bearer onesight_[\w-]+/.exec(command)![0] }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',

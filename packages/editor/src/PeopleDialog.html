@@ -3,6 +3,7 @@
   import type { Project, Role } from './entries'
 
   const AppIcon = await import('./AppIcon.html')
+  const PickOne = await import('./PickOne.html')
   const { ask } = await import('./api')
 
   let people: readonly { email: string; role: Role }[] = []
@@ -27,6 +28,7 @@
   const load = async (): Promise<void> => {
     people = await ask(`api/people?${new URLSearchParams({ project: project.path })}`)
   }
+  const ROLES = [{ value: 'editor', label: 'Editor', detail: 'designs' }, { value: 'owner', label: 'Owner', detail: 'designs and invites' }]
   const setRole = (email: string, role: string | null) => attempt(() => ask('api/people', { project: project.path, email, role }))
   const add = async (event: Event): Promise<void> => {
     const form = event.target as HTMLFormElement
@@ -54,10 +56,7 @@
   <ul aria-label="People">
     <li :each="person in people" :key="person.email" class="person">
       <span>{{ person.email }}<small :if="person.email === own">You</small></span>
-      <select :aria-label="`Role of ${person.email}`" :disabled="isBusy" @change="setRole(person.email, $event.target.value)">
-        <option value="editor" :selected="person.role === 'editor'">Editor</option>
-        <option value="owner" :selected="person.role === 'owner'">Owner</option>
-      </select>
+      <PickOne :label="`Role of ${person.email}`" :isDisabled="isBusy" :now="person.role" :options="ROLES" @pick="setRole(person.email, $event.detail)" />
       <span class="tools"><button type="button" :aria-label="`Take ${person.email} out`" title="Take out" :disabled="isBusy" @click="setRole(person.email, null)"><AppIcon name="trash" /></button></span>
     </li>
   </ul>
@@ -65,7 +64,7 @@
   <p class="hint">They get a mail with the address, and enter with a code or a passkey.</p>
   <form class="form row" aria-label="Add a person" @submit.prevent="add">
     <label>Email<input name="email" type="email" required autocomplete="off" autofocus></label>
-    <label class="narrow">Role<select name="role"><option value="editor">Editor</option><option value="owner">Owner</option></select></label>
+    <label class="narrow">Role<PickOne name="role" :options="ROLES" /></label>
     <button type="submit" class="action primary" :disabled="isBusy">Add</button>
   </form>
 </dialog>

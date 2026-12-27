@@ -37,7 +37,7 @@ for (const part of parts) {
 const line = '-'.repeat(80)
 const list = parts.map(({ name, version, license, from }) => `${name} ${version} (${license})\n  ${from}`)
 const all = [...texts].map(([text, names]) => `${line}\n${names.join(', ')}\n${line}\n\n${text}\n`)
-writeFileSync(process.argv[2], `onesight has inside the work of others, with these licenses. The code of each one is at its address.
+writeFileSync(process.argv[2], `1sight has inside the work of others, with these licenses. The code of each one is at its address.
 SQLite, inside libsqlite3-sys, is in the public domain.
 
 ${list.join('\n')}

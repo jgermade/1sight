@@ -14,6 +14,8 @@
   }
 
   const AppIcon = await import('./AppIcon.html')
+  const PickOne = await import('./PickOne.html')
+  const { picks } = await import('./choices')
   const { cssAt, moveFiles } = await import('./address')
   const { afterEvent, afterLink, propsOf, startVisit } = await import('./flow')
   const { renderComponent, renderStyles, watchAway } = await import('@onesight/render')
@@ -83,7 +85,7 @@
     <button type="button" class="action" :disabled="visits.length < 2" @click="back()">‹ Back</button>
     <strong aria-live="polite">{{ now.view }}</strong>
     <label :if="Object.keys(examples).length > 1" class="field">Example
-      <select :value="example" aria-label="Example of the view" @change="example = $event.target.value"><option :each="name in Object.keys(examples)" :key="name">{{ name }}</option></select>
+      <PickOne :now="example" label="Example of the view" :options="picks(Object.keys(examples))" @pick="example = $event.detail" />
     </label>
     <span class="try-note" role="status">{{ note }}</span>
     <button type="button" class="action primary" @click="$emit('close')">Stop</button>

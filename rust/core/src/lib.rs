@@ -21,6 +21,7 @@ pub mod semantics;
 pub mod serializer;
 pub mod stylesheet;
 pub mod text;
+pub mod translate;
 pub mod tree;
 pub mod types;
 pub mod validate;

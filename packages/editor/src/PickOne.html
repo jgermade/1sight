@@ -1,0 +1,44 @@
+<script :setup="{ options, now, name, label, id, isDisabled }: Props" lang="ts">
+  import type { Offer } from './choices'
+
+  interface Props {
+    options: readonly Offer[]
+    /** Without one, the first, and a form reads it by its name. */
+    now?: string | undefined
+    name?: string | undefined
+    /** If no `<label>` has it. */
+    label?: string | undefined
+    id?: string | undefined
+    isDisabled?: boolean
+  }
+
+  const { titlesOf } = await import('./choices')
+  const { ICONS } = await import('./icons')
+
+  // On its way out, it has nothing.
+  $: offers = options ?? []
+  $: chosen = now ?? offers[0]?.value ?? ''
+  /** An option can come after its value was said. And the browser copies the chosen one when it is chosen, and not when what it says changes. */
+  const copyChosen = async (..._after: unknown[]): Promise<void> => {
+    await $tick()
+    const select = $self('select') as HTMLSelectElement | null
+    if (select && now !== undefined && select.value !== now) select.value = now
+    const [shown, option] = [$self('selectedcontent'), select?.selectedOptions[0]]
+    if (shown && option && shown.innerHTML !== option.innerHTML) shown.replaceChildren(...[...option.childNodes].map((node) => node.cloneNode(true)))
+  }
+  $: void copyChosen(offers, chosen)
+  const pick = (picked: string): void => {
+    $emit('pick', picked)
+    // Who listens can do something else with it.
+    void copyChosen()
+  }
+</script>
+
+<!-- Emptied, as the parser copies the first option of the template into it. -->
+<select class="pick" :id="id" :name="name" :aria-label="label" :disabled="isDisabled === true" :value="chosen" @change="pick($event.target.value)">
+  <button type="button"><selectedcontent :html="''"></selectedcontent></button>
+  <option :each="option in offers.filter(({ group }) => !group)" :key="option.value" :value="option.value" :class="{ apart: option.isApart }" :disabled="option.isDisabled === true"><svg :if="option.icon" class="icon" viewBox="0 0 16 16" aria-hidden="true"><path :d="ICONS[option.icon]" /></svg><span>{{ option.label ?? option.value }}</span><small :if="option.detail">{{ option.detail }}</small></option>
+  <optgroup :each="title in titlesOf(offers)" :key="title" :label="title">
+    <option :each="option in offers.filter(({ group }) => group === title)" :key="option.value" :value="option.value" :disabled="option.isDisabled === true"><svg :if="option.icon" class="icon" viewBox="0 0 16 16" aria-hidden="true"><path :d="ICONS[option.icon]" /></svg><span>{{ option.label ?? option.value }}</span><small :if="option.detail">{{ option.detail }}</small></option>
+  </optgroup>
+</select>

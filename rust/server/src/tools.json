@@ -748,6 +748,154 @@
     }
   },
   {
+    "name": "read_pending",
+    "title": "Read what is not translated",
+    "description": "The texts that a language lacks, with their file, their key and the text in the first language, which is shown meanwhile. Write them with translate.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "language": {
+          "type": "string",
+          "description": "Its code, such as \"en\" or \"pt-BR\"."
+        }
+      },
+      "required": [
+        "language"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "translate",
+    "title": "Translate texts of the site",
+    "description": "Write texts that a language lacks, all or none. Give all the ones that you translate in one call. Keep the markup that they have, and the names of products and people.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "language": {
+          "type": "string",
+          "description": "Its code, such as \"en\" or \"pt-BR\"."
+        },
+        "texts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string",
+                "description": "As read_pending gives it."
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "file",
+              "key",
+              "value"
+            ]
+          }
+        }
+      },
+      "required": [
+        "language",
+        "texts"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "add_language",
+    "title": "Add a language",
+    "description": "Add a language to the project. Its texts are shown in the first one until they are translated. A project without languages also needs the one that its texts are in now.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "language": {
+          "type": "string",
+          "description": "Its code, such as \"en\" or \"pt-BR\"."
+        },
+        "base": {
+          "type": "string",
+          "description": "The language that the texts are in now, only if the project has none."
+        }
+      },
+      "required": [
+        "language"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "make_translatable",
+    "title": "Take texts out of a component",
+    "description": "Make the texts that are written in a node, and in all that it has inside, be texts of the site, in the file \"{component}.yml\" of the first language. Each one becomes a prop of the component and of all that use it. Without a node, all the texts of the component.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "component": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string",
+          "description": "The one that read_component gave."
+        },
+        "node": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "The path of the node."
+        }
+      },
+      "required": [
+        "component",
+        "revision"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "set_values",
     "title": "Change the values of the design system",
     "description": "Create, change or remove custom properties of the whole document, such as --color-accent or --space-2: all or none. list_components gives the ones there are. Every component that uses one changes with it. One in use cannot be removed.",

@@ -5,6 +5,8 @@
 
   const AppIcon = await import('./AppIcon.html')
   const ValueField = await import('./ValueField.html')
+  const PickOne = await import('./PickOne.html')
+  const { picks } = await import('./choices')
   const { getAttribute, styleRules } = await import('@onesight/core')
   const { offeredFor, resolveValue } = await import('./design')
   const { designValues } = await import('@onesight/core')
@@ -60,6 +62,8 @@
     if (next.length > 0) set({ of: next.join(' '), ...(next.length === 1 && { stacked: null }) })
   }
   const setAxis = (name: string, value: string): void => set({ [name]: value || null }, value ? roomForAxes(place) : [])
+
+  const STEPS = [{ value: '', label: 'Without numbers' }, ...['2', '3', '4', '5', '6', '8', '10'].map((value) => ({ value, label: `${value} steps` }))]
 </script>
 
 <section class="group" aria-label="Chart">
@@ -68,9 +72,7 @@
     <button :each="one in KINDS" :key="one.name" type="button" :title="one.label" :aria-label="one.label" :aria-pressed="kind === one.name" @click="setKind(one.name)"><AppIcon :name="one.icon" /></button>
   </div></div>
   <label class="value"><span>Shows</span>
-    <select :value="now" @change="choose($event.target.value)">
-      <option :each="source in sources" :key="source.key" :value="source.key">{{ source.label }}</option>
-    </select>
+    <PickOne :now="now" :options="sources.map(({ key, label }) => ({ value: key, label }))" @pick="choose($event.detail)" />
   </label>
   <div :if="numbers.length > 1" class="value"><span class="label">Series</span><div class="chart-series" role="group" aria-label="Series">
     <label :each="of in numbers" :key="of" class="hint"><input type="checkbox" :checked="series.includes(of)" @change="toggle(of)"> {{ of }}</label>
@@ -81,16 +83,10 @@
     :swatch="resolveValue(colorOf(css, of) || 'transparent', new Map(designValues(tokens).map(({ name, value }) => [name, value])))" kind="color" :offered="offered" @commit="paint(of, $event.detail)"
   />
   <label :if="texts.length > 0" class="value"><span>Texts below</span>
-    <select :value="written(place, 'labels')" @change="setAxis('labels', $event.target.value)">
-      <option value="">None</option>
-      <option :each="text in texts" :key="text" :value="text">{{ text }}</option>
-    </select>
+    <PickOne :now="written(place, 'labels')" :options="[{ value: '', label: 'None' }, ...picks(texts)]" @pick="setAxis('labels', $event.detail)" />
   </label>
   <label :if="kind !== 'ring'" class="value"><span>Scale</span>
-    <select :value="written(place, 'ticks')" @change="setAxis('ticks', $event.target.value)">
-      <option value="">Without numbers</option>
-      <option :each="count in ['2', '3', '4', '5', '6', '8', '10']" :key="count" :value="count">{{ count }} steps</option>
-    </select>
+    <PickOne :now="written(place, 'ticks')" :options="STEPS" @pick="setAxis('ticks', $event.detail)" />
   </label>
   <ValueField :if="kind !== 'ring'" label="From" :now="written(place, 'min')" :placeholder="kind === 'line' ? 'the least' : '0'" @commit="set({ min: $event.detail.trim() || null })" />
   <ValueField :label="kind === 'ring' ? 'Of a total of' : 'To'" :now="written(place, 'max')" :placeholder="kind === 'ring' ? 'the sum' : 'the most'" @commit="set({ max: $event.detail.trim() || null })" />

@@ -5,21 +5,25 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use indexmap::{IndexMap, IndexSet};
-use onesight_core::content::{ContentReference, ListChange, changed_list, read_content};
+use onesight_core::content::{ContentReference, ListChange, ProjectContent, changed_list, member_at, read_content, without_words};
+use onesight_core::json::print_json;
 use onesight_core::operations::{Operation, apply_operations, introduced_problems};
 use onesight_core::project::{ComponentSource, ProjectSource, project_files};
 use onesight_core::rename::has_links;
+use onesight_core::translate::{Translatable, file_of, make_translatable};
 use onesight_core::validate::ProjectDiagnostic;
-use onesight_core::views::parse_views;
+use onesight_core::views::{VIEWS, add_addresses, parse_views};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::content::load_content;
+use crate::content::{Content, load_content};
 use crate::files::{Layers, Texts, load_layers, load_project, read_brand_name, split_layers, write_files};
+use crate::integration::with_member;
 use crate::paths::{read_optional, relative, resolve};
+use crate::settings::{ContentSettings, SETTINGS, is_language, load_settings};
 use crate::values::{Place, Sources, known_values, variables_in};
-use crate::yaml::{replace_item, replace_value, with_value};
+use crate::yaml::{self, YamlError, add_member, replace_item, replace_value, with_value};
 
 pub const TYPES: &str = "types.ts";
 const MAX_STEPS: usize = 200;
@@ -160,6 +164,27 @@ pub struct ItemChange {
     pub change: ListChange,
 }
 
+/// A text that a language lacks.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Translation {
+    pub file: String,
+    /// Such as `facts.0.label`.
+    pub key: String,
+    pub value: String,
+}
+
+const NO_LANGUAGES: &str = "The project has no languages yet. Add one first.";
+
+/// Writes a text that a language does not have yet, with the ones around it empty if they are not there either.
+fn add_text(text: &str, own: Option<&Value>, base: &Value, key: &[String], value: &Value) -> Result<String, YamlError> {
+    let own = own.unwrap_or(&Value::Null);
+    let depth = (0..key.len()).rev().find(|depth| member_at(own, &key[..*depth]).is_some()).unwrap_or(0);
+    let (holder, inside) = (&key[..depth], &key[depth + 1..]);
+    let around = member_at(base, &key[..=depth]).map(|around| without_words(around, None)).unwrap_or_default();
+    let added = if inside.is_empty() { value.clone() } else { with_value(&around, inside, value.clone()) };
+    add_member(text, holder, &key[depth], &added)
+}
+
 /// The name of the kind of a value in JavaScript.
 fn kind_of(value: &Value) -> &'static str {
     match value {
@@ -262,47 +287,180 @@ impl Session<'_> {
     /// they were changed, for the history.
     pub fn apply_texts(&mut self, component: &str, changes: &[TextChange]) -> Outcome {
         let project = load_project(self.directory)?;
-        let mut loaded = load_content(self.directory)?;
+        let Content { data, mut own, files, directories, .. } = load_content(self.directory)?;
         let mut written: IndexMap<PathBuf, Change> = IndexMap::new();
         let mut names = IndexSet::new();
         for TextChange { language, file, key, before, value } in changes {
             let reference = ContentReference { file: file.clone(), key: key.clone() };
-            let current = match read_content(&reference, loaded.data.as_ref(), Some(language)) {
-                Ok(current) => current.clone(),
+            let current = match read_content(&reference, data.as_ref(), Some(language)) {
+                Ok(current) => current,
                 Err(error) => return refuse(Reason::Missing, &project, error.0),
             };
-            let source = loaded.files.get(language).and_then(|files| files.get(file));
-            let place = loaded.data.as_mut().and_then(|data| data.files.get_mut(language)?.get_mut(file));
-            let (Some(source), Some(place)) = (source, place) else {
+            let Some(directory) = directories.get(language) else {
                 return refuse(Reason::Missing, &project, format!("There is no content file \"{file}\"."));
             };
-            if current != *before {
+            if current != before {
                 return refuse(Reason::Conflict, &project, "The text changed at the same time, so your change was not saved.");
             }
-            if kind_of(value) != kind_of(&current) {
-                return refuse(Reason::Invalid, &project, format!("\"{}\" is a {}.", key.join("."), kind_of(&current)));
+            if kind_of(value) != kind_of(current) {
+                return refuse(Reason::Invalid, &project, format!("\"{}\" is a {}.", key.join("."), kind_of(current)));
             }
-            if *value == current {
+            let mine = own.get(language).and_then(|files| files.get(file));
+            let is_there = mine.is_some_and(|mine| member_at(mine, key).is_some());
+            // The languages without a value of their own follow the first one.
+            let is_copy = |other: &TextChange| other.language != *language && other.file == *file && other.key == *key && other.value == *value;
+            if mine.and_then(|mine| member_at(mine, key)) == Some(value) || !is_there && changes.iter().any(is_copy) {
                 continue;
             }
-            *place = with_value(place, key, value.clone());
-            let text = written.get(&source.path).and_then(|change| change.after.as_deref()).unwrap_or(&source.text);
-            match replace_value(text, key, value) {
-                Ok(after) => drop(written.insert(source.path.clone(), Change { before: Some(source.text.clone()), after: Some(after) })),
+            let source = files.get(language).and_then(|files| files.get(file));
+            let path = source.map_or_else(|| directory.join(file), |source| source.path.clone());
+            let text = written.get(&path).and_then(|change| change.after.as_deref()).or(source.map(|source| source.text.as_str())).unwrap_or_default();
+            let base = data.as_ref().and_then(|data| data.files.get(data.languages.first()?)?.get(file)).unwrap_or(&Value::Null);
+            let changed = if is_there { replace_value(text, key, value) } else { add_text(text, mine, base, key, value) };
+            let (after, now) = match changed.and_then(|after| yaml::read(&after).map(|now| (after, now))) {
+                Ok(changed) => changed,
                 Err(error) => return refuse(Reason::Invalid, &project, error.0),
-            }
+            };
+            own.entry(language.clone()).or_default().insert(file.clone(), now);
+            written.insert(path, Change { before: source.map(|source| source.text.clone()), after: Some(after) });
             names.insert(format!("{language}/{file}"));
         }
         if written.is_empty() {
             return Ok(Saved { project, files: Vec::new() });
         }
-        let changed = ProjectSource { content: loaded.data, ..project.clone() };
+        let changed = ProjectSource { content: data.map(|data| ProjectContent::new(data.languages, own)), ..project.clone() };
         let introduced = introduced_problems(&project, &changed);
         if !introduced.is_empty() {
             return refuse_with(introduced, &changed, "The text leaves errors.");
         }
         self.save_step(component, None, written)?;
         Ok(Saved { project: changed, files: names.into_iter().collect() })
+    }
+
+    /// Writes texts that a language lacks, by their file and their key, in one step.
+    pub fn translate(&mut self, language: &str, texts: &[Translation]) -> Outcome {
+        let project = load_project(self.directory)?;
+        let Some(content) = &project.content else { return refuse(Reason::Missing, &project, NO_LANGUAGES) };
+        if !content.languages.iter().skip(1).any(|known| known == language) {
+            return refuse(Reason::Missing, &project, format!("\"{language}\" is not a language that the texts are translated to."));
+        }
+        let mut changes = Vec::new();
+        for Translation { file, key, value } in texts {
+            let reference = ContentReference { file: file.clone(), key: key.split('.').map(String::from).collect() };
+            if !content.is_pending(language, &reference) {
+                return refuse(Reason::Invalid, &project, format!("\"{key}\" of \"{file}\" is not pending in \"{language}\"."));
+            }
+            let before = match read_content(&reference, Some(content), Some(language)) {
+                Ok(before) => before.clone(),
+                Err(error) => return refuse(Reason::Missing, &project, error.0),
+            };
+            changes.push(TextChange { language: language.into(), file: file.clone(), key: reference.key, before, value: value.clone().into() });
+        }
+        self.apply_texts(language, &changes)
+    }
+
+    /// Adds a language to the texts of the site. `base` is the one that they are in, if there were none.
+    pub fn add_language(&mut self, language: &str, base: Option<&str>) -> Outcome {
+        let project = load_project(self.directory)?;
+        let loaded = load_settings(self.directory)?;
+        if let Some(problem) = loaded.problems.first() {
+            return refuse(Reason::Invalid, &project, problem);
+        }
+        let is_first = loaded.settings.content.is_none();
+        let ContentSettings { path, mut languages } = loaded
+            .settings
+            .content
+            .unwrap_or_else(|| ContentSettings { path: "texts/{language}".into(), languages: base.map(String::from).into_iter().collect() });
+        let Some(first) = languages.first().cloned() else {
+            return refuse(Reason::Invalid, &project, "Say also the language that the texts are in now.");
+        };
+        if let Some(wrong) = [language, &first].into_iter().find(|code| !is_language(code)) {
+            return refuse(Reason::Invalid, &project, format!("\"{wrong}\" is not the code of a language, as \"en\" or \"pt-BR\"."));
+        }
+        if languages.iter().any(|known| known.eq_ignore_ascii_case(language)) {
+            return refuse(Reason::Invalid, &project, format!("\"{language}\" is already a language of the project."));
+        }
+        languages.push(language.into());
+        let settings = ContentSettings { path, languages };
+        let text = read_optional(&self.directory.join(SETTINGS)).ok().flatten();
+        let value = print_json(&json!({ "path": settings.path, "languages": settings.languages }));
+        let changed = with_member(text.as_deref().filter(|text| !text.trim().is_empty()).unwrap_or("{}\n"), "content", Some(&value));
+        if serde_json::from_str::<Value>(&changed).is_err() {
+            return refuse(Reason::Invalid, &project, format!("{SETTINGS} could not be changed. Write \"content\" in it by hand."));
+        }
+        let mut before = Texts::from([(SETTINGS.into(), text)]);
+        let mut after = Texts::from([(SETTINGS.into(), Some(changed))]);
+        if let Some(views) = add_addresses(&project.views, language) {
+            before.insert(VIEWS.into(), Some(project.views.clone()));
+            after.insert(VIEWS.into(), Some(views));
+        }
+        if is_first {
+            // The settings name it, and it has nothing yet.
+            std::fs::create_dir_all(resolve(self.directory, settings.path_for(&first)))?;
+        }
+        self.save_texts(project, language, &before, after, None)
+    }
+
+    /// Takes the texts of a node of a component, and of all in it, to the files of the site.
+    pub fn make_translatable(&mut self, component: &str, revision: Option<&str>, node: &[usize]) -> Outcome {
+        let layers = load_layers(self.directory)?;
+        let project = &layers.project;
+        if project.components.contains_key(component) && revision != revision_in(project, component).as_deref() {
+            return refuse(Reason::Conflict, project, format!("\"{component}\" has changed since that revision."));
+        }
+        let Content { data: Some(data), files, directories, .. } = load_content(self.directory)? else {
+            return refuse(Reason::Missing, project, NO_LANGUAGES);
+        };
+        let Some((first, directory)) = data.languages.first().and_then(|first| Some((first, directories.get(first)?))) else {
+            return refuse(Reason::Missing, project, NO_LANGUAGES);
+        };
+        let file = file_of(component);
+        let known = data.files.get(first).and_then(|files| files.get(&file)).and_then(Value::as_object);
+        let taken: Vec<String> = known.into_iter().flat_map(|known| known.keys().cloned()).collect();
+        let Translatable { project: mut changed, texts, components, .. } = match make_translatable(project, component, node, &taken) {
+            Ok(result) => result,
+            Err(problem) => return refuse(Reason::Invalid, project, problem),
+        };
+        let is_shared = |name: &&String| {
+            layers.brand.as_ref().is_some_and(|brand| brand.files.components.contains_key(*name)) && !layers.own.components.contains_key(*name)
+        };
+        if let Some(shared) = components.iter().find(is_shared) {
+            return refuse(
+                Reason::Invalid,
+                project,
+                format!("\"{shared}\" is of the brand, and its apps do not share their texts. Give it the text as a prop."),
+            );
+        }
+        let source = files.get(first).and_then(|files| files.get(&file));
+        let before = source.map(|source| source.text.clone());
+        let mut text = before.clone().unwrap_or_default();
+        for (key, value) in texts {
+            text = match add_member(&text, &[], &key, &value.into()) {
+                Ok(text) => text,
+                Err(error) => return refuse(Reason::Invalid, project, error.0),
+            };
+        }
+        let mut own = load_content(self.directory)?.own;
+        own.entry(first.clone()).or_default().insert(file.clone(), yaml::read(&text).unwrap_or_default());
+        changed.content = Some(ProjectContent::new(data.languages.clone(), own));
+        let introduced = introduced_problems(project, &changed);
+        if !introduced.is_empty() {
+            return refuse_with(introduced, &changed, "The text cannot be of the site.");
+        }
+        let mut written = IndexMap::from([(source.map_or_else(|| directory.join(&file), |source| source.path.clone()), Change { before, after: Some(text) })]);
+        let mut names = vec![format!("{first}/{file}")];
+        let (mut old, mut new) = (project_files(project), project_files(&changed));
+        for name in &components {
+            for (path, _) in parts_of(name, &changed.components[name]) {
+                let change = Change { before: old.shift_remove(&path), after: new.shift_remove(&path) };
+                if change.before != change.after {
+                    written.insert(PathBuf::from(&path), change);
+                    names.push(path);
+                }
+            }
+        }
+        self.save_step(component, None, written)?;
+        Ok(Saved { project: changed, files: names })
     }
 
     /// Changes one item of a list of the texts, in every language.
@@ -319,8 +477,9 @@ impl Session<'_> {
         if !is_there {
             return refuse(Reason::Invalid, &project, "There is no such item.");
         }
-        let mut changed = content.clone();
+        let mut own = loaded.own;
         let mut written = IndexMap::new();
+        let mut files = Vec::new();
         for language in &content.languages {
             let reference = ContentReference { file: file.clone(), key: key.clone() };
             let list = match read_content(&reference, Some(&content), Some(language)) {
@@ -328,22 +487,27 @@ impl Session<'_> {
                 Err(error) => return refuse(Reason::Missing, &project, format!("{language}: {error}")),
             };
             let source = loaded.files.get(language).and_then(|files| files.get(file));
-            let place = changed.files.get_mut(language).and_then(|files| files.get_mut(file));
-            let (Some(source), Some(list), Some(place)) = (source, list, place) else {
+            let place = own.get_mut(language).and_then(|files| files.get_mut(file));
+            let mine = place.as_ref().and_then(|place| member_at(place, key));
+            if Some(language) != content.languages.first() && mine.is_none_or(Value::is_null) {
+                // It follows the first one.
+                continue;
+            }
+            let (Some(source), Some(list), Some(place)) = (source, mine.and_then(Value::as_array).cloned().filter(|_| list.is_some()), place) else {
                 return refuse(Reason::Missing, &project, format!("{language}: \"{}\" is not a list.", key.join(".")));
             };
             if list.len() != *count {
                 let message = format!("The list has {} items in \"{language}\" and not {count}, so nothing was changed.", list.len());
                 return refuse(Reason::Conflict, &project, message);
             }
-            *place = with_value(place, key, changed_list(list, *change).into());
+            *place = with_value(place, key, changed_list(&list, *change).into());
+            files.push(format!("{language}/{file}"));
             match replace_item(&source.text, key, *change) {
                 Ok(after) => drop(written.insert(source.path.clone(), Change { before: Some(source.text.clone()), after: Some(after) })),
                 Err(error) => return refuse(Reason::Invalid, &project, format!("{language}: {error}")),
             }
         }
-        let files = content.languages.iter().map(|language| format!("{language}/{file}")).collect();
-        let changed = ProjectSource { content: Some(changed), ..project.clone() };
+        let changed = ProjectSource { content: Some(ProjectContent::new(content.languages, own)), ..project.clone() };
         let introduced = introduced_problems(&project, &changed);
         if !introduced.is_empty() {
             return refuse_with(introduced, &changed, "The list leaves errors.");

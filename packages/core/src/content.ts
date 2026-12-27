@@ -4,6 +4,8 @@ export interface ProjectContent {
   readonly languages: readonly string[]
   /** By language and by path of the file, which is the same in every language. */
   readonly files: Readonly<Record<string, Readonly<Record<string, unknown>>>>
+  /** The words that each language takes from the first one, because it lacks them. */
+  readonly pending?: Readonly<Record<string, readonly ContentReference[]>>
 }
 
 /** A value in a content file: `{ "$content": "components/Hero.yml#buttons.contact" }`. */

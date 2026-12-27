@@ -708,7 +708,7 @@ fn copy_props(project: &mut ProjectSource, component: &str, from: &str, names: O
     Ok(())
 }
 
-fn props_of(html: &str) -> Result<Vec<Prop>, Problem> {
+pub(crate) fn props_of(html: &str) -> Result<Vec<Prop>, Problem> {
     let mut found = Vec::new();
     update_props(html, |props| {
         found.clone_from(props);

@@ -1,5 +1,9 @@
 .bar { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; justify-content: space-between; padding: 20px var(--side); background: var(--color-tint); color: var(--color-text); }
-.name { display: flex; gap: 10px; align-items: center; color: inherit; font-size: 20px; font-weight: 700; text-decoration: none; }
+.name { display: flex; color: var(--color-logo); }
+.arms { fill: none; stroke: var(--color-logo); stroke-width: 11px; stroke-linecap: round; stroke-linejoin: round; }
+.stem { fill: none; stroke: var(--color-logo-one); stroke-width: 13px; stroke-linecap: round; stroke-linejoin: round; }
+.one { fill: var(--color-logo-one); }
+.word { fill: var(--color-logo); }
 .links { display: flex; flex-wrap: wrap; gap: 0 22px; margin-inline: 0; }
 .link { padding: 10px 0; color: inherit; font-weight: 600; text-decoration: none; text-underline-offset: 5px; }
 .link:hover { text-decoration: underline; }

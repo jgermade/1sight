@@ -6,6 +6,7 @@
 
   const ActionField = await import('./ActionField.html')
   const ValueField = await import('./ValueField.html')
+  const PickOne = await import('./PickOne.html')
   const { getAttribute, serialize } = await import('@onesight/core')
   const { aroundOf } = await import('./data')
   const { closeAway, closesAway, connect, EVENT_VALUE, openedBy, freeName, isRequired, paramsOf, settingsOf, valueOf } = await import('./flow')
@@ -27,6 +28,7 @@
   const forget = (..._: readonly unknown[]): void => { started = '' }
   $: forget(linked, component, path.join())
   $: target = started || linked
+  $: places = $raw([{ value: '', label: isLink ? 'An address' : 'Nothing' }, ...views.map((view) => ({ value: view, icon: 'structure' as const }))])
   $: params = $raw(target === '' ? [] : paramsOf(project, target))
   let given: Record<string, string> = {}
   const written = (name: string): string => {
@@ -89,10 +91,7 @@
 <section :if="views.length > 0 && (canClick || events.length > 0 || unheard.length > 0)" class="group" aria-label="Where it goes">
   <h3>{{ isInstance ? 'What happens' : 'When it is clicked' }}</h3>
   <label :if="canClick" class="value"><span>Go to</span>
-    <select :value="target" :aria-label="`Where ${describe(node)} goes`" @change="choose($event.target.value)">
-      <option value="">{{ isLink ? 'An address' : 'Nothing' }}</option>
-      <option :each="view in views" :key="view" :value="view">{{ view }}</option>
-    </select>
+    <PickOne :now="target" :label="`Where ${describe(node)} goes`" :options="places" @pick="choose($event.detail)" />
   </label>
   <div :if="target !== '' && params.length > 0" class="given">
     <ValueField :each="param in params" :key="param.name" :label="param.name" :now="written(param.name)" placeholder="{user.id}" @commit="give(param.name, $event.detail)" />

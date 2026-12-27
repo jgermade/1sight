@@ -45,6 +45,41 @@ ul { list-style: none; }
 * { scrollbar-width: thin; scrollbar-color: light-dark(#c7c7c7, #4a4a4a) transparent; }
 .icon { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 
+/* A list to choose from. Where the browser cannot draw it, it is the one of the system. */
+.pick { cursor: pointer; }
+@supports (appearance: base-select) {
+  .pick, .pick::picker(select) { appearance: base-select; }
+  .pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 0; text-align: start; }
+  .pick:disabled { opacity: 0.5; cursor: default; }
+  .pick > button { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; pointer-events: none; }
+  .pick selectedcontent, .pick option { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .pick :is(selectedcontent, option) > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pick .icon { width: 15px; height: 15px; color: var(--muted); }
+  .pick small { flex: none; margin-left: auto; padding-left: 10px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+  /* Closed, only the name. */
+  .pick selectedcontent small { display: none; }
+  .pick::picker-icon { content: ''; flex: none; width: 5px; height: 5px; margin: -3px 3px 0 auto; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; rotate: 45deg; transition: rotate 0.15s, margin 0.15s; }
+  .pick:open::picker-icon { margin-top: 3px; rotate: 225deg; }
+  .pick::picker(select) {
+    position-try-order: normal;
+    min-width: anchor-size(self-inline); max-width: min(360px, 90vw); max-height: min(420px, 70dvh); margin-block: 4px; padding: 4px; border: 0; border-radius: 10px; background: var(--panel); color: var(--text);
+    font: 13px/1.45 Onest, system-ui, sans-serif; box-shadow: 0 0 0 1px var(--line), 0 6px 22px rgb(0 0 0 / 0.22); opacity: 0; translate: 0 -4px; transition: opacity 0.12s, translate 0.12s, display 0.12s allow-discrete, overlay 0.12s allow-discrete;
+  }
+  .pick:open::picker(select) { opacity: 1; translate: 0 0; }
+  @starting-style { .pick:open::picker(select) { opacity: 0; translate: 0 -4px; } }
+  .pick option { min-height: 0; padding: 6px 10px 6px 6px; border-radius: 7px; outline: 0; }
+  .pick option::checkmark { content: ''; flex: none; width: 5px; height: 9px; margin: -2px 5px 0 4px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; rotate: 45deg; }
+  .pick option:is(:hover, :focus-visible):enabled { background: var(--surface); }
+  .pick option:focus-visible { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .pick option:checked { font-weight: 600; }
+  .pick option:disabled { opacity: 0.5; }
+  .pick option.apart { position: relative; margin-top: 9px; }
+  .pick option.apart::before { position: absolute; top: -5px; right: 4px; left: 4px; height: 1px; background: var(--line); content: ''; }
+  .pick optgroup { padding-top: 4px; color: var(--muted); font-size: 11px; font-weight: 600; }
+  .pick optgroup option { color: var(--text); font-size: 13px; font-weight: 400; }
+}
+@media (prefers-reduced-motion: reduce) { .pick::picker(select), .pick::picker-icon { transition: none; } }
+
 /* The panels float over the table where the design is. */
 .app { --left: 240px; --right: 280px; display: grid; grid-template-columns: var(--left) minmax(0, 1fr) var(--right); height: 100dvh; }
 .narrow-left { --left: 56px; }
@@ -128,8 +163,8 @@ ul { list-style: none; }
 
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .bar { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 10px 10px 0; padding: 6px 10px 6px 7px; }
-.logo { flex: none; width: 28px; height: 28px; fill: light-dark(#262626, #ededed); }
-.logo .one { fill: light-dark(#ffffff, #1d1d1d); }
+.logo { flex: none; width: 34px; height: 24px; fill: none; stroke: light-dark(#15131f, #f7f6f2); stroke-width: 11; stroke-linecap: round; stroke-linejoin: round; }
+.logo .one { stroke: light-dark(#5b47f5, #9d8fff); stroke-width: 13; }
 .bar h1 { font-size: 15px; font-weight: 700; }
 .field { display: flex; gap: 6px; align-items: center; color: var(--muted); }
 .field select { padding: 5px 6px; border: 0; border-radius: 7px; background: var(--surface); color: var(--text); }
@@ -382,6 +417,33 @@ ul { list-style: none; }
 /* Seen over any design: a dark line in a light one. */
 .mark.hover { outline: 1px solid rgb(40 40 40 / 0.75); box-shadow: 0 0 0 2px rgb(255 255 255 / 0.65); }
 .mark.selection { outline: 2px solid var(--mark); outline-offset: 1px; box-shadow: 0 0 0 4px rgb(255 255 255 / 0.65); }
+
+/* A text that nobody has translated. */
+.mark.pending { border-bottom: 2px dotted var(--mark); }
+/* The text of the first language, next to the one that is written. */
+.original { display: flex; gap: 8px; align-items: baseline; min-width: 0; color: var(--muted); font-size: 12px; }
+.shown > .original { margin-bottom: 6px; }
+.original p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.original button { flex: none; padding: 1px 8px; border: 0; border-radius: 5px; background: var(--surface); color: var(--text); font-size: 11.5px; font-weight: 500; }
+.original.floating {
+  position: absolute; z-index: 3; box-sizing: border-box; gap: 4px; align-items: center; width: max-content; max-width: 420px; padding: 4px 4px 4px 10px; border-radius: 8px; background: var(--panel); font-size: 13px;
+  box-shadow: 0 0 0 1px var(--line), 0 6px 22px rgb(0 0 0 / 0.22); transform: translateY(calc(-100% - 8px));
+}
+.original.floating p { max-height: 5.8em; margin-right: 6px; overflow: auto; }
+.original.floating button { padding: 4px 9px; }
+.original.floating.above { transform: translateY(calc(-100% - 50px)); }
+.original.floating.below { transform: translateY(calc(var(--height) + 8px)); }
+.joined .counted { display: flex; gap: 5px; align-items: center; padding: 0 5px 0 7px; }
+.window.small { width: min(380px, calc(100vw - 32px)); overflow: visible; }
+.window.texts { width: min(820px, calc(100vw - 32px)); }
+.window.texts ul { margin: 0; padding: 0; list-style: none; }
+.window.texts li { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.window.texts .original { flex-wrap: wrap; align-content: start; color: var(--text); font-size: 13px; }
+.window.texts .original small { flex-basis: 100%; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.window.texts .value { display: block; }
+.window.texts .value label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.window.texts textarea { box-sizing: border-box; width: 100%; height: 56px; min-height: 0; }
+@media (max-width: 600px) { .window.texts li { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
 
 .mark.distance { border: 0 solid #333333; border-left-width: 1px; }
 .mark.distance.across { border-width: 1px 0 0; }

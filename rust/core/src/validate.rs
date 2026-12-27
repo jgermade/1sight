@@ -153,7 +153,7 @@ const RESERVED_NAMES: [&str; 53] = [
     "yield",
 ];
 
-fn is_reserved(name: &str) -> bool {
+pub(crate) fn is_reserved(name: &str) -> bool {
     RESERVED_NAMES.contains(&name)
 }
 
