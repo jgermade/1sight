@@ -52,6 +52,14 @@ class Person {
     const text = await response.text()
     return { status: response.status, text, headers: response.headers, json: text.startsWith('{') || text.startsWith('[') ? JSON.parse(text) : undefined }
   }
+  /** What an administrator confirms with a code by mail. */
+  async confirming(path: string, body: unknown): ReturnType<Person['ask']> {
+    const { status, json } = await this.ask(path, body)
+    expect([status, json.confirm?.ways], path).toEqual([403, ['email']])
+    expect(await this.ask('api/account/confirm/start', { id: json.confirm.id, by: 'email' })).toMatchObject({ status: 200 })
+    expect(await this.ask('api/account/confirm', { id: json.confirm.id, code: await box.confirmation(this.email) })).toMatchObject({ status: 200 })
+    return this.ask(path, body)
+  }
   async status(path: string, body?: unknown, headers?: Record<string, string>): Promise<number> {
     return (await this.ask(path, body, headers)).status
   }
@@ -224,7 +232,7 @@ it('has tokens for the MCP server of one project', async () => {
 
 it('takes the files that an assistant sends, each in its own address', async () => {
   const ana = await setUp()
-  const { json: { token } } = await ana.ask('api/account/tokens', { name: 'Claude', project: 'acme' })
+  const { json: { token } } = await ana.confirming('api/account/tokens', { name: 'Claude', project: 'acme' })
   const add = async (given: object): Promise<string> => {
     const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'add_file', arguments: given } }
     const { json } = await new Person('').ask('acme/apps/web/-/mcp', message, { Authorization: `Bearer ${token}` })
@@ -258,7 +266,7 @@ it('takes the files that an assistant sends, each in its own address', async () 
 
 it('takes a file with any token or none, because only its address counts', async () => {
   const ana = await setUp()
-  const { json: { token } } = await ana.ask('api/account/tokens', { name: 'Claude', project: 'acme' })
+  const { json: { token } } = await ana.confirming('api/account/tokens', { name: 'Claude', project: 'acme' })
   const mine = { Authorization: `Bearer ${token}` }
   const address = async (): Promise<string> => {
     const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'add_file', arguments: { name: 'a.woff2' } } }
@@ -313,17 +321,67 @@ it('is managed by its administrators', async () => {
   const leo = await invite(ana, 'leo@example.com', 'acme', 'editor')
   expect(await ana.status('api/accounts/remove', { email: ana.email })).toBe(422)
   expect(await ana.status('api/accounts', { email: ana.email, isAdmin: false })).toBe(422)
-  expect(await ana.status('api/accounts', { email: leo.email, isAdmin: true })).toBe(200)
+  expect((await ana.confirming('api/accounts', { email: leo.email, isAdmin: true })).status).toBe(200)
   expect(await leo.status('api/home/create', { kind: 'project', name: 'Mine' })).toBe(200)
   const { json, text } = await leo.ask('api/accounts')
-  expect(json).toEqual({ accounts: [{ email: ana.email, isAdmin: true, projects: [] }, { email: leo.email, isAdmin: true, projects: ['acme'] }], mail: { ...mail(), username: '' }, github: null })
+  expect(json).toEqual({ accounts: [{ email: ana.email, isAdmin: true, projects: [] }, { email: leo.email, isAdmin: true, projects: ['acme'] }], mail: { ...mail(), username: '' }, github: null, confirm: 'both' })
   expect(text).not.toContain('password')
   // The mail server changes only if it works.
-  expect(await leo.status('api/accounts/mail', { ...mail(), port: 1 })).toBe(422)
+  expect((await leo.confirming('api/accounts/mail', { ...mail(), port: 1 })).status).toBe(422)
+  // What did not work can be tried again without confirming it again.
   expect(await leo.status('api/accounts/mail', { ...mail(), from: 'design@example.com' })).toBe(200)
   expect(await box.next(leo.email)).toContain('From: design@example.com')
-  await leo.ask('api/accounts/remove', { email: ana.email })
+  // The others know it, by the mail that there was before.
+  const told = await box.next(ana.email, 'leo@example.com did this')
+  expect(told).toContain('From: onesight@example.com')
+  expect(told).toContain('Send the mail of 1sight with 127.0.0.1')
+  expect((await leo.confirming('api/accounts/remove', { email: ana.email })).status).toBe(200)
   expect(await ana.status('api/home')).toBe(401)
+  expect(await box.next(ana.email, 'Delete the account ana@example.com')).toContain('leo@example.com did this')
+})
+
+it('asks administrators to confirm what outlasts a session or leaves others out', async () => {
+  const ana = await setUp()
+  const leo = await invite(ana, 'leo@example.com', 'acme', 'editor')
+  await ana.confirming('api/accounts', { email: leo.email, isAdmin: true })
+  const isAdmin = async (person: Person): Promise<boolean> => (await person.ask('api/account')).json.isAdmin
+  const token = { name: 'Claude', project: 'acme' }
+
+  // Nothing is done until then, and what is confirmed is only that, in that session, and once.
+  for (const [path, body, what] of [
+    ['api/accounts', { email: leo.email, isAdmin: false }, 'Stop leo@example.com from being an administrator'],
+    ['api/accounts/remove', { email: leo.email }, 'Delete the account leo@example.com'],
+    ['api/account/tokens', token, 'Create a token for the project "acme"'],
+    ['api/accounts/github', { organization: 'acme' }, 'Connect 1sight with an app of GitHub of acme'],
+    ['api/accounts/github/remove', {}, 'Disconnect 1sight from its app of GitHub'],
+  ] as const) expect(await ana.ask(path, body), path).toMatchObject({ status: 403, json: { confirm: { what } } })
+  expect([await isAdmin(leo), (await ana.ask('api/account')).json.tokens]).toEqual([true, []])
+  const { json: { confirm: { id } } } = await ana.ask('api/account/tokens', token)
+  expect(await leo.status('api/account/confirm/start', { id, by: 'email' })).toBe(422)
+  expect(await ana.status('api/account/confirm/start', { id, by: 'email' })).toBe(200)
+  const code = await box.confirmation(ana.email)
+  expect(await leo.status('api/account/confirm', { id, code })).toBe(422)
+  expect(await ana.status('api/account/confirm', { id, code: code === '111111' ? '222222' : '111111' })).toBe(422)
+  expect(await ana.status('api/account/confirm', { id, code })).toBe(200)
+  expect(await ana.status('api/accounts/remove', { email: leo.email })).toBe(403)
+  expect(await ana.status('api/account/tokens', { ...token, project: 'other' })).toBe(403)
+  expect((await ana.ask('api/account/tokens', token)).json.token).toMatch(/^onesight_/)
+  expect(await ana.status('api/account/tokens', token)).toBe(403)
+  // Its name goes in a mail, so it is one that is there.
+  expect(await ana.status('api/account/tokens', { ...token, project: 'Win a prize' })).toBe(422)
+
+  // To leave, or to take away a token, nothing is confirmed.
+  const [{ id: created }] = (await ana.ask('api/account')).json.tokens
+  expect(await ana.status('api/account/tokens/remove', { id: created })).toBe(200)
+
+  // The others are told, also who is not an administrator any more. Who confirmed it with a code knows it.
+  expect(await box.next(leo.email, 'Create a token')).toContain('ana@example.com did this')
+  expect((await ana.confirming('api/accounts', { email: leo.email, isAdmin: false })).status).toBe(200)
+  expect(await box.next(leo.email, 'Stop leo@example.com')).toContain('ana@example.com did this')
+  expect(await isAdmin(leo)).toBe(false)
+  expect(box.received.filter(({ to, text }) => to === ana.email && text.includes('did this'))).toEqual([])
+  // Who is not an administrator confirms nothing for a token.
+  expect(await leo.status('api/account/tokens', token)).toBe(200)
 })
 
 it('keeps a project inside another one from reaching it', async () => {

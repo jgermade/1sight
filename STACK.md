@@ -128,6 +128,9 @@ rust/target/release/onesight ~/designs --serve --url https://design.example.com
   `/healthz`. It is `https`, or `http://localhost:<port>` to try it.
 - Without an administrator, it prints a code when it starts, valid for an hour, to make one and to set the mail server.
 - To enter: a code by mail or a passkey. A session lasts 30 days.
+- An administrator confirms again (`accounts/confirm.rs`) what outlasts the session, leaves somebody out or decides where the codes go: who is an administrator, deleting an
+  account, the mail, the app of GitHub, how to confirm, updating, and for themselves a passkey or a new token. The other administrators get a mail. Leaving and deleting a token
+  never ask, because they have to be immediate. `onesight <directory> --no-confirm` is for who cannot confirm.
 - In each project, an **editor** changes everything in it, and an **owner** also its people and its name, and deletes it. An **administrator** creates the
   projects and is as an owner in all of them. What is in no project is only for administrators.
 - A token is for the MCP servers of one project (`Authorization: Bearer …`), and can do what its person can at that moment.

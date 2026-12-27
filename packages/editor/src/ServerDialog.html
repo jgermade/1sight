@@ -105,7 +105,7 @@
     </li>
   </ul>
   <h3>Confirming</h3>
-  <p class="hint">Administrators confirm that it is them to update 1sight, to make another administrator, to change the mail, and to add or delete their passkeys.</p>
+  <p class="hint">Administrators confirm that it is them to update 1sight, to change who is an administrator, to delete an account, to change the mail or the app of GitHub, and for their passkeys and new tokens. The others get a mail.</p>
   <PickOne label="How administrators confirm" :options="CONFIRMS" :now="confirm" :isDisabled="isBusy" @pick="setConfirm($event.detail)" />
   <h3>Mail</h3>
   <p class="hint">It sends the codes. When you save it, it sends you a mail to try it.</p>

@@ -38,7 +38,7 @@ enum State {
     },
     /// Boxed, because it is large.
     Started(Box<PasskeyAuthentication>),
-    Confirmed,
+    Confirmed(Way),
 }
 
 /// What has to be confirmed in a session, which is only one thing.
@@ -88,16 +88,19 @@ impl Accounts {
     /// confirm the first one with another.
     pub(super) fn confirmed(&self, request: &Request, who: &Who, what: &str, is_adding: bool, act: impl FnOnce() -> Answer) -> Answer {
         if self.store.setting(NOT_UNTIL)?.and_then(|until| until.parse::<i64>().ok()).is_some_and(|until| now() < until) {
-            return act();
+            return self.telling(who, what, None, act);
         }
         let session = self.session_of(&request.headers).ok_or_else(denied)?;
         let mut asked = lock(&self.asked);
         asked.retain(|_, asked| asked.expires > now());
-        let known = asked.iter().find(|(_, asked)| asked.session == session && asked.what == what && matches!(asked.state, State::Confirmed));
-        if let Some(id) = known.map(|(id, _)| id.clone()) {
+        let known = asked.iter().find_map(|(id, asked)| match asked.state {
+            State::Confirmed(by) if asked.session == session && asked.what == what => Some((id.clone(), by)),
+            _ => None,
+        });
+        if let Some((id, by)) = known {
             let confirmed = asked.remove(&id);
             drop(asked);
-            let answer = act();
+            let answer = self.telling(who, what, Some(by), act);
             // What was not done, because something in it was wrong, can be tried again.
             if let (Err(_), Some(confirmed)) = (&answer, confirmed) {
                 lock(&self.asked).insert(id, confirmed);
@@ -120,6 +123,30 @@ impl Accounts {
         let answer = json!({ "error": "Confirm that it is you.", "confirm": { "id": id, "what": what, "ways": ways } });
         asked.insert(id, Asked { session, email: who.email.clone(), what: what.into(), ways, state: State::Asked, expires: now() + CODE_LASTS });
         send_json(403, &answer)
+    }
+
+    /// Does it, and tells the administrators by mail. Who has just confirmed it with a code by mail knows it already.
+    fn telling(&self, who: &Who, what: &str, by: Option<Way>, act: impl FnOnce() -> Answer) -> Answer {
+        // The ones of before, and with the mail of before: it can take one of them out, or change the mail.
+        let mail = self.mail_server()?;
+        let people = self.store.accounts()?.into_iter().filter(|account| account.is_admin && (by != Some(Way::Email) || account.email != who.email));
+        let people: Vec<String> = people.map(|account| account.email).collect();
+        let answer = act()?;
+        if let Some(mail) = mail {
+            let text = format!(
+                "{} did this in 1sight, at {}\n\n    {what}\n\nIf nobody of you wanted it, somebody is using that account: look at the accounts in Server.\n",
+                who.email, self.address
+            );
+            // The mail can take long, or not work, and it is done anyway.
+            std::thread::spawn(move || {
+                for email in people {
+                    if let Err(error) = mail.send(&email, "Something important changed in 1sight", text.clone()) {
+                        eprintln!("{email} was not told of a change: {error}");
+                    }
+                }
+            });
+        }
+        Ok(answer)
     }
 
     /// What was asked in this session.
@@ -163,12 +190,13 @@ impl Accounts {
     pub(super) fn finish_confirming(&self, request: &Request) -> Answer {
         let FinishBody { id, code, credential } = read_json(request)?;
         self.with_asked(request, &id, |asked| {
-            match (&mut asked.state, code, credential) {
+            let by = match (&mut asked.state, code, credential) {
                 (State::Sent { hash, attempts }, Some(code), _) => {
                     *attempts += 1;
                     if *attempts > MAX_ATTEMPTS || !is_code(hash, &asked.email, &code) {
                         return Err(refused(422, WRONG_CODE));
                     }
+                    Way::Email
                 }
                 (State::Started(state), _, Some(credential)) => {
                     let result = self.webauthn.finish_passkey_authentication(&credential, state);
@@ -176,10 +204,11 @@ impl Accounts {
                     asked.state = State::Asked;
                     let result = result.map_err(|_| refused(422, "That passkey is not of your account."))?;
                     self.save_use(&result)?;
+                    Way::Passkey
                 }
                 _ => return Err(too_late()),
-            }
-            asked.state = State::Confirmed;
+            };
+            asked.state = State::Confirmed(by);
             Ok(())
         })?;
         send_json(200, &json!({}))

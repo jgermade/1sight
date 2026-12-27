@@ -500,7 +500,7 @@ impl Accounts {
             "/api/account/passkeys/remove" if is_post => self.remove_passkey(request, who),
             "/api/account/confirm/start" if is_post => self.start_confirming(request),
             "/api/account/confirm" if is_post => self.finish_confirming(request),
-            "/api/account/tokens" if is_post => self.add_token(request, who),
+            "/api/account/tokens" if is_post => self.add_token(request, who, projects),
             "/api/account/tokens/remove" if is_post => {
                 read_json(request).and_then(|IdBody { id }| Ok(self.store.remove_token(&who.email, id)?)).and_then(|()| send_json(200, &json!({})))
             }
@@ -519,14 +519,14 @@ impl Accounts {
                 match path {
                     "/api/accounts" if is_post => self.set_admin(request, who),
                     "/api/accounts" => self.show_accounts(),
-                    "/api/accounts/remove" if is_post => self.remove_account(request),
+                    "/api/accounts/remove" if is_post => self.remove_account(request, who),
                     "/api/accounts/mail" if is_post => self.set_mail(request, who),
                     "/api/accounts/confirm" if is_post => self.set_confirm(request, who),
                     "/api/accounts/version" => self.show_version(request),
                     "/api/accounts/version/install" if is_post => self.install(request, who),
                     "/api/accounts/github" if is_post => self.make_app(request, who),
                     "/api/accounts/github/made" => self.take_app(request, who),
-                    "/api/accounts/github/remove" if is_post => self.forget_app(request),
+                    "/api/accounts/github/remove" if is_post => self.forget_app(request, who),
                     _ => Ok(not_found()),
                 }
             }
@@ -569,18 +569,26 @@ impl Accounts {
     }
 
     /// The token is only shown now.
-    fn add_token(&self, request: &Request, who: &Who) -> Answer {
+    fn add_token(&self, request: &Request, who: &Who, projects: impl FnOnce() -> io::Result<Vec<String>>) -> Answer {
         let TokenBody { name, project } = read_json(request)?;
         let name = name_of(&name)?;
         if who.role(&project).is_none() {
             return Err(denied());
         }
+        // An administrator has a role in any, and its name goes in a mail.
+        if !projects()?.contains(&project) {
+            return Err(refused(422, "There is no project there."));
+        }
         if self.store.tokens(&who.email)?.len() >= 100 {
             return Err(refused(422, "You have too many tokens. Delete one first."));
         }
-        let token = format!("{TOKEN}{}", secret());
-        self.store.add_token(&hash(&token), &who.email, &project, &name, now())?;
-        send_json(200, &json!({ "token": token }))
+        let add = || {
+            let token = format!("{TOKEN}{}", secret());
+            self.store.add_token(&hash(&token), &who.email, &project, &name, now())?;
+            send_json(200, &json!({ "token": token }))
+        };
+        // It goes on after the session ends.
+        if who.is_admin { self.confirmed(request, who, &format!("Create a token for the project \"{project}\""), false, add) } else { add() }
     }
 
     /// Adds a person to a project, with an account if they have none, or gives them another role, or none.
@@ -658,16 +666,38 @@ impl Accounts {
     fn set_admin(&self, request: &Request, who: &Who) -> Answer {
         let AdminBody { email, is_admin } = read_json(request)?;
         let email = email_of(&email)?;
+        let was_admin = self.is_admin(&email)?;
         let set = || {
             self.store.add_account(&email, false, &Uuid::new_v4().to_string(), now())?;
             if self.store.set_admin(&email, is_admin)? { send_json(200, &json!({})) } else { Err(refused(422, LAST_ADMIN)) }
         };
-        if is_admin { self.confirmed(request, who, &format!("Make {email} an administrator"), false, set) } else { set() }
+        match (was_admin, is_admin) {
+            (false, true) => self.confirmed(request, who, &format!("Make {email} an administrator"), false, set),
+            (true, false) => {
+                self.check_not_last(&email)?;
+                self.confirmed(request, who, &format!("Stop {email} from being an administrator"), false, set)
+            }
+            _ => set(),
+        }
     }
 
-    fn remove_account(&self, request: &Request) -> Answer {
+    fn is_admin(&self, email: &str) -> io::Result<bool> {
+        Ok(self.store.account(email)?.is_some_and(|account| account.is_admin))
+    }
+
+    /// Before asking to confirm what cannot be done. The store looks at it again.
+    fn check_not_last(&self, email: &str) -> Result<(), Problem> {
+        if self.store.accounts()?.iter().any(|account| account.is_admin && account.email != email) { Ok(()) } else { Err(refused(422, LAST_ADMIN)) }
+    }
+
+    fn remove_account(&self, request: &Request, who: &Who) -> Answer {
         let email = email_of(&read_json::<EmailBody>(request)?.email)?;
-        if self.store.remove_account(&email)? { send_json(200, &json!({})) } else { Err(refused(422, LAST_ADMIN)) }
+        if self.is_admin(&email)? {
+            self.check_not_last(&email)?;
+        }
+        self.confirmed(request, who, &format!("Delete the account {email}"), false, || {
+            if self.store.remove_account(&email)? { send_json(200, &json!({})) } else { Err(refused(422, LAST_ADMIN)) }
+        })
     }
 
     /// Only if a mail for who changes it can be sent. Without a password, it is the one before, if it is for the same server.

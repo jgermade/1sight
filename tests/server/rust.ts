@@ -180,7 +180,8 @@ const STOPPED = { name: 'Error', message: 'The server in Rust stopped.' }
 
 /** One program for all the calls of a file of tests: it remembers the changes, to undo them. */
 function start(): ChildProcess {
-  const started = spawn(PROGRAM, { stdio: ['pipe', 'pipe', 'inherit'] })
+  // It does not ask GitHub for new versions, unless a test wants it.
+  const started = spawn(PROGRAM, { stdio: ['pipe', 'pipe', 'inherit'], env: { ONESIGHT_UPDATE_CHECK: 'off', ...process.env } })
   createInterface({ input: started.stdout }).on('line', (line) => {
     const answer = JSON.parse(line) as Answer
     waiting.get(answer.id)?.(answer)

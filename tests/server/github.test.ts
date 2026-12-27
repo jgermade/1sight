@@ -70,6 +70,14 @@ class Person {
     const text = await response.text()
     return { status: response.status, text, headers: response.headers, json: /^[{[]/.test(text) ? JSON.parse(text) : undefined }
   }
+  /** What an administrator confirms with a code by mail. */
+  async confirming(path: string, body: unknown): ReturnType<Person['ask']> {
+    const { status, json } = await this.ask(path, body)
+    expect([status, json.confirm?.ways], path).toEqual([403, ['email']])
+    expect(await this.ask('api/account/confirm/start', { id: json.confirm.id, by: 'email' })).toMatchObject({ status: 200 })
+    expect(await this.ask('api/account/confirm', { id: json.confirm.id, code: await box.confirmation(this.email) })).toMatchObject({ status: 200 })
+    return this.ask(path, body)
+  }
 }
 async function setUp(): Promise<Person> {
   const ana = new Person('ana@example.com')
@@ -283,7 +291,7 @@ it('works with an app of GitHub that an administrator makes', async () => {
   const olga = await invite(ana, 'olga@example.com', 'owner')
   expect(await olga.ask('api/accounts/github', {})).toMatchObject({ status: 403 })
   expect(await ana.ask('api/accounts/github', { organization: 'a/b' })).toMatchObject({ status: 400 })
-  const { address, manifest } = (await ana.ask('api/accounts/github', { organization: 'acme' })).json
+  const { address, manifest } = (await ana.confirming('api/accounts/github', { organization: 'acme' })).json
   expect(address).toMatch(/^https:\/\/github\.com\/organizations\/acme\/settings\/apps\/new\?state=[\w-]{43}$/)
   const own = server.url.slice(0, -1)
   expect(JSON.parse(manifest)).toMatchObject({ redirect_url: `${own}/api/accounts/github/made`, public: false, default_permissions: { contents: 'write', pull_requests: 'write' } })
@@ -313,7 +321,7 @@ it('works with an app of GitHub that an administrator makes', async () => {
   // For that repository and no other.
   expect(github.asked.filter(({ path }) => path.endsWith('/access_tokens')).at(-1)!.body).toEqual({ repositories: ['site'] })
 
-  await ana.ask('api/accounts/github/remove', {})
+  await ana.confirming('api/accounts/github/remove', {})
   expect((await olga.ask(`${API}/publish`, {})).json.error).toContain('no app of GitHub any more')
 })
 
