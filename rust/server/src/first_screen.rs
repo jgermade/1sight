@@ -339,7 +339,7 @@ impl FirstScreen {
             let Some(Opened { editor, project }) = self.editor(&path, who)? else { return Ok(not_found()) };
             request.url.set_path(&rest);
             if let (Some(accounts), Some(who)) = (&self.accounts, who)
-                && let Some(answer) = accounts.answer_github(&request, &Asked { path: &path, project: &project, who }, || editor.design())
+                && let Some(answer) = accounts.answer_github(&request, &Asked { path: &path, project: &project, who }, &editor)
             {
                 return answer;
             }

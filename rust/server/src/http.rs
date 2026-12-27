@@ -12,6 +12,8 @@ use onesight_core::tree::NodePath;
 use onesight_core::validate::is_view_name;
 use onesight_export::Target;
 use serde::Deserialize;
+use serde::de::IntoDeserializer;
+use serde::de::value::StrDeserializer;
 use serde_json::{Map, Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
@@ -24,7 +26,7 @@ use crate::files::{load_layers, load_project, read_brand_name};
 use crate::findings::problems_in;
 use crate::github::changes::{Design, read_design};
 use crate::images::{ImageError, list_brand_images, list_images, save_brand_image, save_image};
-use crate::integration::{EXPORTS, exports_of};
+use crate::integration::{EXPORTS, Integration, Repository, exports_of};
 use crate::local::{
     Access, Answer, Events, MAX_BODY, Request, Running, Service, beat, body_of, json_of, not_found, read_json, refused, send, send_asset, send_error,
     send_json, send_text, serve,
@@ -229,6 +231,20 @@ impl Editor {
         read_design(self.workspace.enter().directory)
     }
 
+    /// What it is exported to, with the code of the user in a repository if it is there.
+    pub fn exports(&self, repository: Option<&Repository>) -> io::Result<Integration> {
+        exports_of(self.workspace.enter().directory, repository)
+    }
+
+    /// An export with everything that a site needs of it, in one file.
+    fn download(&self, target: Option<&str>) -> Answer {
+        let Ok(target) = Target::deserialize(target.unwrap_or_default().into_deserializer() as StrDeserializer<'_, serde::de::value::Error>) else {
+            return send_error(400, "It needs a framework.");
+        };
+        let archive = self.design()?.and_then(|design| design.archive(target)).map_err(|problem| refused(422, &problem))?;
+        Ok(send(200, archive, "application/zip"))
+    }
+
     fn forget_site(&self) {
         *lock(&self.site) = None;
     }
@@ -286,7 +302,8 @@ impl Editor {
                 let site = self.site()?;
                 send_json(200, &[list_brand_images(&site)?, list_images(site.public_directory.as_deref())?].concat())
             }
-            "/api/exports" => send_json(200, &exports_of(self.workspace.enter().directory)?),
+            "/api/exports" => send_json(200, &self.exports(None)?),
+            "/api/download" => self.download(request.query("target").as_deref()),
             // Only a server with accounts goes to GitHub, and it answers before.
             "/api/github" => send_json(200, &Value::Null),
             "/api/brands" => send_json(200, &find_brands(&self.directory)?),

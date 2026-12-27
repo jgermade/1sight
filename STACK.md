@@ -133,11 +133,12 @@ rust/target/release/onesight ~/designs --serve --url https://design.example.com
 - A token is for the MCP servers of one project (`Authorization: Bearer …`), and can do what its person can at that moment.
 - `.onesight/accounts.db` has the accounts, and also the password of the mail server: only its user can read it. The designs are not in it.
 - Two people in the same component at once: the second one to save is told that it changed. The server makes no commits of the designs.
-- In Integration, a design goes to GitHub as a pull request (`rust/server/src/github`, `accounts/github.rs`): the exported code and the images that it uses.
+- In Export, a design goes to GitHub as a pull request (`rust/server/src/github`, `accounts/github.rs`): the exported code and the images that it uses.
   - It enters with an app of GitHub that an administrator makes in Server (its key makes tokens of an hour, for one repository), or with a token
     that an owner gives for their project. Both are in `accounts.db`, and the browser never gets them back. Only administrators choose a repository
     of the app, because it can be of another project. Editors can publish.
   - It writes only in a branch `1sight/…` and never over what others did. It deletes only what it exported, and does not touch `*.code.ts`.
+  - "Integration" reads those files from the repository when the export has no directory. The ones that it begins go with the next pull request.
   - `ONESIGHT_GITHUB_API` changes the address of the API, for the tests. GitHub Enterprise is not supported.
 
 In the code and in the MCP tools, `project` is what the core works with: one app with what it takes from its brand.
@@ -296,11 +297,12 @@ it asks which event. What is in most of the views, such as the header, tells its
 where its props come from. "Go to", in the panel of an element, connects it: a link gets `view`, and a button an event of the view. A component inserted in a view brings the
 props that it needs, with its example, and its events. "Try" goes through the app with the examples as data: the user's code does not run, and nothing is saved.
 
-"Integration" says where the design goes: the frameworks of `export`, in `onesight.json`, and whether each one gets the components, a web or an application. It shows what each view asks of the
+"Export" says what the design becomes and where it goes: the frameworks of `export`, in `onesight.json`, and whether each one gets the components, a web or an application.
+An export without `to` is written nowhere: it is downloaded as a `.zip`, with the images that it uses, or published in GitHub. "Integration" shows what each view asks of the
 user's code, which is the data that only has an example and the events that nothing hears, and what is lost in that framework. "Start its code" writes the first
 version of a file of code, once. While it keeps the comment of its first line, the export still counts the view as one without code.
 In the MCP server, `read_content` also says which components of the project can show each part of the texts, with the same rules as the editor
-(`rust/core/src/fitting.rs`). `read_exports` says what "Integration" does and `set_export` changes it, with the same checks. A change can be undone in the editor. Starting a file of code is only in the editor.
+(`rust/core/src/fitting.rs`). `read_exports` says what "Export" and "Integration" do and `set_export` changes it, with the same checks. A change can be undone in the editor. Starting a file of code is only in the editor.
 
 "Data" in the inspector says where what an element shows comes from: a text, an attribute, a list to repeat or a condition
 is connected to a property, to a text of the site or to something new, which is created with its type and its example.

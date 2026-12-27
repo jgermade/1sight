@@ -41,7 +41,7 @@ beforeEach(async () => {
   await box.open()
   for (const page of ['home', 'index', 'login']) await put(`editor/${page}.html`, `the page ${page}`)
   await put('all/acme/onesight.project.json', '{}')
-  await put(`${WEB}/onesight.json`, '{ "public": "public", "brand": "../../brands/main" }')
+  await put(`${WEB}/onesight.json`, '{ "public": "public", "brand": "../../brands/main", "export": { "react": {} } }')
   await put('all/acme/brands/main/brand.json', '{ "name": "Main" }')
   await put('all/acme/brands/main/images/the logo.png', PNG)
   await put(`${WEB}/public/images/hero.png`, PNG)
@@ -87,7 +87,7 @@ async function invite(by: Person, email: string, role: string): Promise<Person> 
   return person
 }
 const API = 'acme/apps/web/-/api/github'
-const place = { repository: 'acme/site', branch: '', target: 'react', settings: 'src/design', public: 'public' }
+const place = { repository: 'acme/site', branch: '', target: 'react', to: 'src/design', pages: null, public: 'public' }
 const withToken = { ...place, with: 'token', token: 'good_token' }
 
 it('asks for a pull request with the code and the images that it uses', async () => {
@@ -134,18 +134,55 @@ it('starts another one when the last one was merged', async () => {
   expect(github.git(['rev-parse', '1sight/acme-web'])).toBe(merged)
 })
 
+/** A web with a page that asks for its data. */
+async function putWeb(more: object = {}): Promise<void> {
+  await put(`${WEB}/home/home.html`, '<template view="home" props="title: string"><h1>{title}</h1></template>\n')
+  await writeFile(join(folder, WEB, 'home/home.fixtures.json'), '{ "default": { "props": { "title": "Example" } } }')
+  await put(`${WEB}/views.json`, '{ "start": "home", "views": { "home": { "title": "Home", "path": "/" } } }')
+  await put(`${WEB}/onesight.json`, JSON.stringify({ public: 'public', brand: '../../brands/main', export: { astro: { as: 'web', ...more } } }))
+}
+
 it('knows the code that the user wrote in the repository, and leaves it', async () => {
   const ana = await setUp()
-  await put(`${WEB}/home/home.html`, '<template view="home"><h1>Home</h1></template>\n')
-  await put(`${WEB}/views.json`, '{ "start": "home", "views": { "home": { "title": "Home", "path": "/" } } }')
-  await ana.ask(API, { ...withToken, target: 'astro', settings: { to: 'src/design', as: 'web', pages: 'src/pages' } })
-  const code = 'export const x = 1\n'
+  await putWeb()
+  // What the design becomes is said once, so the repository takes the export that there is.
+  await ana.ask(API, { ...withToken, pages: 'src/pages' })
+  const view = async (): Promise<any> => (await ana.ask('acme/apps/web/-/api/exports?code')).json.targets[0].views[0]
+  expect(await view()).toMatchObject({ view: 'home', file: 'src/design/home/home.code.ts', exists: false, is_waiting: false, missing: ['title'] })
+
+  const code = 'export const load = () => ({ title: "Mine" })\n'
   github.commit('main', { 'src/design/home/home.code.ts': code, 'src/pages/about.astro': 'mine' })
+  expect(await view()).toMatchObject({ exists: true, is_unfinished: false, missing: [] })
   expect(await ana.ask(`${API}/publish`, {})).toMatchObject({ status: 200 })
   const head = '1sight/acme-web'
   expect(github.read(head, 'src/design/home/home.code.ts')).toBe(code)
   expect(github.read(head, 'src/pages/[...path].astro')).toContain('../design/web')
   expect(github.read(head, 'src/pages/about.astro')).toBe('mine')
+})
+
+it('begins the code of a view with the next pull request', async () => {
+  const ana = await setUp()
+  await putWeb()
+  const editor = 'acme/apps/web/-/'
+  const begin = (view?: string) => ana.ask(`${editor}api/code`, { target: 'astro', view })
+  const state = async (): Promise<any> => (await ana.ask(`${editor}api/exports?code`)).json.targets[0]
+  expect((await begin('home')).json.error).toContain('Choose first a place for the code')
+  expect(await state()).toMatchObject({ has_place: false })
+  await ana.ask(API, withToken)
+  expect((await begin('nothing')).status).toBe(422)
+  expect((await begin('home')).json).toEqual({ file: 'src/design/home/home.code.ts' })
+  expect((await begin()).json).toEqual({ file: 'src/design/shared.code.ts' })
+  expect(await state()).toMatchObject({ has_place: true, shared: { is_waiting: true }, views: [{ is_waiting: true, exists: false }] })
+  await ana.ask(`${API}/publish`, {})
+  const head = '1sight/acme-web'
+  expect(github.read(head, 'src/design/home/home.code.ts')).toContain("from './home.types'")
+  expect(github.files(head)).toContain('src/design/shared.code.ts')
+  expect(await state()).toMatchObject({ shared: { exists: true }, views: [{ is_waiting: false, exists: true, is_unfinished: true }] })
+  // It is of the user now.
+  github.commit(head, { 'src/design/home/home.code.ts': 'mine' })
+  await begin('home')
+  await ana.ask(`${API}/publish`, {})
+  expect(github.read(head, 'src/design/home/home.code.ts')).toBe('mine')
 })
 
 it('says why it cannot be', async () => {
@@ -158,10 +195,9 @@ it('says why it cannot be', async () => {
   expect(await refusal({ repository: 'acme/other' })).toContain('does not find it')
   expect(await refusal({ repository: 'acme/../x' })).toContain('owner/name')
   expect(await refusal({ branch: 'next' })).toContain('has no branch "next"')
-  expect(await refusal({ settings: '../out' })).toContain('directory of the repository')
-  expect(await refusal({ settings: '.github/workflows' })).toContain('directory of the repository')
-  expect(await refusal({ settings: 'public' })).toContain('only for the code')
-  expect(await refusal({ settings: { to: 'a', as: 'web' } })).toContain('Only astro')
+  expect(await refusal({ to: '../out' })).toContain('directory of the repository')
+  expect(await refusal({ to: '.github/workflows' })).toContain('directory of the repository')
+  expect(await refusal({ to: 'public' })).toContain('only for the code')
   expect(await refusal({ with: 'app' })).toContain('no app of GitHub')
   // None of them was saved.
   expect((await ana.ask(API)).json).toMatchObject({ place: null, hasToken: false })
@@ -169,6 +205,9 @@ it('says why it cannot be', async () => {
   await ana.ask(API, withToken)
   await put(`${WEB}/my-hero/my-hero.html`, '<template component="my-hero"><p>{nothing}</p></template>\n')
   expect((await ana.ask(`${API}/publish`, {})).json.error).toContain('The design has errors')
+  await put(`${WEB}/onesight.json`, '{}')
+  await put(`${WEB}/my-hero/my-hero.html`, '<template component="my-hero"><p>Hello</p></template>\n')
+  expect((await ana.ask(`${API}/publish`, {})).json.error).toContain('Choose first what the design becomes')
   expect(github.pulls).toEqual([])
 })
 
@@ -222,7 +261,7 @@ it('works with an app of GitHub that an administrator makes', async () => {
   expect(await olga.ask(API, withApp)).toMatchObject({ status: 403 })
   expect((await ana.ask(API, { ...withApp, repository: 'acme/other' })).json.error).toContain('cannot enter in acme/other')
   expect((await ana.ask(API, withApp)).json).toMatchObject({ place: { with: 'app', branch: 'main' }, hasApp: true })
-  expect(await olga.ask(API, { ...withApp, settings: 'src/other' })).toMatchObject({ status: 200 })
+  expect(await olga.ask(API, { ...withApp, to: 'src/other' })).toMatchObject({ status: 200 })
   expect((await olga.ask(`${API}/publish`, {})).json).toMatchObject({ pull: { number: 1 }, isNew: true })
   expect(github.files('1sight/acme-web')).toContain('src/other/my-hero/my-hero.tsx')
   // For that repository and no other.

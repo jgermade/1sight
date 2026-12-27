@@ -26,7 +26,7 @@ beforeEach(async () => {
   await write('design/about/about.fixtures.json', '{ "default": { "props": {} } }\n')
   await write('design/views.json', '{ "start": "team", "views": { "team": { "state": { "isOpen": false }, "on": { "toggle": { "toggle": "isOpen" } } } } }\n')
   running = await startHttp(join(site, 'design'), { port: 0, editorDirectory })
-  await page.goto(`${running.url}#%2Fintegration`)
+  await page.goto(`${running.url}#%2Fexport`)
 })
 afterEach(async () => {
   // It would go on asking to a server that is closed.
@@ -37,7 +37,7 @@ afterEach(async () => {
 
 it('exports an application, and begins the code of its views', async () => {
   // What the site uses is offered.
-  await page.getByRole('button', { name: 'Export to Vue, in ../src/design' }).click()
+  await page.getByRole('button', { name: 'Vue', exact: true }).click()
   const vue = page.getByRole('region', { name: 'Vue' })
   await vue.waitFor()
   expect(await read('design/onesight.json')).toBe('{\n    "margin": 0,\n  "export": {\n    "vue": "../src/design"\n  }\n}\n')
@@ -45,12 +45,15 @@ it('exports an application, and begins the code of its views', async () => {
 
   await vue.getByRole('button', { name: /^Application/ }).click()
   const item = (name: string) => vue.getByRole('listitem').filter({ has: page.getByRole('button', { name, exact: true }) })
+  await expect.poll(settings).toMatchObject({ export: { vue: { as: 'application' } } })
+  await mode('Integration').click()
   await item('team').getByText('Needs code', { exact: true }).waitFor()
   await item('team').locator('.need').first().hover()
   expect(await settings()).toMatchObject({ export: { vue: { to: '../src/design', as: 'application' } } })
   expect(await item('team').locator('.need').allInnerTexts()).toEqual(['name', 'leave()'])
   expect(await item('about').locator('.state').innerText()).toBe('Needs no code')
 
+  await mode('Export').click()
   await vue.getByRole('button', { name: /^With addresses/ }).click()
   await expect.poll(settings).toEqual({ margin: 0, export: { vue: { to: '../src/design', as: 'application', router: 'history' } } })
   await vue.getByLabel('A slash at the end of the addresses').click()
@@ -61,6 +64,7 @@ it('exports an application, and begins the code of its views', async () => {
   // What it does not need any more goes away.
   await expect.poll(() => read('src/design/addresses.ts')).toBeUndefined()
 
+  await mode('Integration').click()
   await vue.getByRole('button', { name: 'Start the code of team' }).click()
   await item('team').getByText('Started').waitFor()
   const code = (await read('src/design/team/team.code.ts'))!
@@ -80,20 +84,22 @@ it('exports an application, and begins the code of its views', async () => {
 
 it('changes where the code goes, says why it cannot, and goes back', async () => {
   allow(/status of 422/)
-  await page.getByRole('button', { name: 'Another place' }).click()
-  const form = page.getByRole('form', { name: 'New export' })
-  await form.getByLabel('Framework').selectOption('astro')
-  await form.getByLabel('Directory').fill('code')
-  await form.getByRole('button', { name: 'Export' }).click()
+  // Without a directory it can be downloaded, and nothing is written.
+  await page.getByRole('button', { name: 'Astro', exact: true }).click()
+  const astro = page.getByRole('region', { name: 'Astro' })
+  await expect.poll(settings).toEqual({ margin: 0, export: { astro: {} } })
+  const file = page.waitForEvent('download')
+  await astro.getByRole('button', { name: 'Download .zip' }).click()
+  expect((await file).suggestedFilename()).toMatch(/^onesight-integration-\w+-astro\.zip$/i)
+  const to = astro.getByLabel('Its code goes to')
+  await to.fill('code')
+  await page.keyboard.press('Enter')
   // Among the components it would be read as one.
   await page.getByRole('alert').getByText('needs a directory of its own').waitFor()
-  expect(await settings()).toEqual({ margin: 0 })
-
-  await page.getByRole('button', { name: 'Another place' }).click()
-  await form.getByLabel('Framework').selectOption('astro')
-  await form.getByLabel('Directory').fill('../src/web')
-  await form.getByRole('button', { name: 'Export' }).click()
-  const astro = page.getByRole('region', { name: 'Astro' })
+  expect(await settings()).toEqual({ margin: 0, export: { astro: {} } })
+  await to.fill('../src/web')
+  await page.keyboard.press('Enter')
+  await expect.poll(settings).toEqual({ margin: 0, export: { astro: '../src/web' } })
   await astro.getByRole('button', { name: /^Web/ }).click()
   await settled()
   await astro.getByLabel('A slash at the end of the addresses').click()
@@ -105,7 +111,7 @@ it('changes where the code goes, says why it cannot, and goes back', async () =>
   await astro.getByText(/things? to know/).click()
   await astro.getByText('nothing in the design says what "leave" does').waitFor()
   await astro.getByRole('button', { name: 'Stop exporting' }).click()
-  await page.getByRole('heading', { name: 'Where does the design go?' }).waitFor()
+  await page.getByRole('heading', { name: 'What does the design become?' }).waitFor()
   expect(await read('design/onesight.json')).toBe('{\n    "margin": 0\n}\n')
   await page.getByRole('button', { name: 'Undo' }).click()
   await astro.waitFor()
@@ -113,7 +119,7 @@ it('changes where the code goes, says why it cannot, and goes back', async () =>
 })
 
 it('shows what an assistant changes in the exports, and undoes it', async () => {
-  await page.getByRole('heading', { name: 'Where does the design go?' }).waitFor()
+  await page.getByRole('heading', { name: 'What does the design become?' }).waitFor()
   const answer = await fetch(`${running.url}mcp`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'set_export', arguments: { target: 'vue', settings: { to: '../src/design', as: 'application' } } } }),
@@ -123,6 +129,6 @@ it('shows what an assistant changes in the exports, and undoes it', async () => 
   await vue.waitFor()
   expect(await vue.getByRole('button', { name: /^Application/ }).getAttribute('aria-pressed')).toBe('true')
   await page.getByRole('button', { name: 'Undo' }).click()
-  await page.getByRole('heading', { name: 'Where does the design go?' }).waitFor()
+  await page.getByRole('heading', { name: 'What does the design become?' }).waitFor()
   expect(await settings()).toEqual({ margin: 0 })
 })

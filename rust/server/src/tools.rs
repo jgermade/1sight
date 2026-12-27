@@ -526,7 +526,7 @@ impl Tools {
     fn read_exports(&self) -> Answer {
         let session = self.workspace.enter();
         let written = written_exports(session.directory).map_err(failed)?;
-        let found = exports_of(session.directory).map_err(failed)?;
+        let found = exports_of(session.directory, None).map_err(failed)?;
         let settings = if written.is_empty() { "nothing is exported".into() } else { print_json(&Value::Object(written)) };
         let mut parts = vec![section(&format!("export in {SETTINGS}"), &settings)];
         if !found.problems.is_empty() {

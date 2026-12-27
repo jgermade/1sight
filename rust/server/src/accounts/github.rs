@@ -4,14 +4,18 @@
 use std::io;
 use std::sync::PoisonError;
 
-use axum::http::{HeaderValue, Method, header};
+use axum::body::Body;
+use axum::http::{HeaderValue, Method, Response, header};
+use onesight_export::Target;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::store::Role;
 use super::{Accounts, MINUTE, Who, denied, is_same, lock, now, secret};
-use crate::github::changes::{Design, Place, Pull, name_for, publish};
+use crate::github::changes::{Design, Place, Pull, name_for, publish, read_code};
 use crate::github::{App, Client, Failure, is_branch, is_repository};
+use crate::http::Editor;
+use crate::integration::{NO_CODE, Repository};
 use crate::local::{Answer, Problem, Request, json_of, read_json, refused, send, send_json};
 
 const APP: &str = "github.app";
@@ -41,6 +45,9 @@ struct SavedPlace {
     #[serde(flatten)]
     place: Place,
     pull: Option<Pull>,
+    /// The code of the user that begins with the next pull request, by its path from the one of the export.
+    #[serde(default)]
+    started: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -64,6 +71,12 @@ impl From<Failure> for Problem {
     fn from(failure: Failure) -> Self {
         refused(422, &failure.message)
     }
+}
+
+#[derive(Deserialize)]
+struct CodeBody {
+    target: Target,
+    view: Option<String>,
 }
 
 /// A design, its project, and who asks.
@@ -134,15 +147,17 @@ impl Accounts {
         self.store.forget_settings(&format!("{PLACE}{path}"))
     }
 
-    /// What is asked about GitHub for a design. `design` reads it as it is now.
-    pub fn answer_github(&self, request: &Request, asked: &Asked<'_>, design: impl FnOnce() -> io::Result<Result<Design, String>>) -> Option<Answer> {
+    /// What is asked about GitHub for a design. `None` if it is for its editor.
+    pub fn answer_github(&self, request: &Request, asked: &Asked<'_>, editor: &Editor) -> Option<Answer> {
         let is_post = request.method == Method::POST;
         Some(match request.path() {
             "/api/github" if !is_post => self.show_github(asked),
             "/api/github/repositories" if !is_post => self.show_repositories(asked),
             "/api/github" if is_post => self.set_place(request, asked),
             "/api/github/forget" if is_post => self.forget_place(request, asked),
-            "/api/github/publish" if is_post => self.publish_design(request, asked, design),
+            "/api/github/publish" if is_post => self.publish_design(request, asked, editor),
+            "/api/exports" if !is_post && request.query("code").is_some() => return self.show_code(asked, editor).transpose(),
+            "/api/code" if is_post => return self.begin_code(request, asked, editor).transpose(),
             _ => return None,
         })
     }
@@ -224,7 +239,8 @@ impl Accounts {
         if with == With::Token && !token.is_empty() {
             self.store.set_setting(&format!("{TOKEN}{}", asked.project), token)?;
         }
-        self.save_place(asked.path, &SavedPlace { with, place, pull: old.and_then(|old| old.pull) })?;
+        let (pull, started) = old.map(|old| (old.pull, old.started)).unwrap_or_default();
+        self.save_place(asked.path, &SavedPlace { with, place, pull, started })?;
         self.show_github(asked)
     }
 
@@ -242,18 +258,53 @@ impl Accounts {
         self.show_github(asked)
     }
 
-    fn publish_design(&self, request: &Request, asked: &Asked<'_>, design: impl FnOnce() -> io::Result<Result<Design, String>>) -> Answer {
+    /// Where the code of the user is, if it is in the repository and not in a directory of the server.
+    fn repository_of(&self, asked: &Asked<'_>, editor: &Editor) -> Result<Option<(SavedPlace, Target, Design)>, Problem> {
+        let Some(saved) = self.place_of(asked.path)? else { return Ok(None) };
+        // The editor says what is wrong with the design.
+        let Ok(design) = editor.design()? else { return Ok(None) };
+        let found = design.export(saved.place.target).ok().filter(|(_, settings)| settings.to.is_none()).map(|(target, _)| target);
+        Ok(found.map(|target| (saved, target, design)))
+    }
+
+    /// The exports, with the code that the views have in the repository.
+    fn show_code(&self, asked: &Asked<'_>, editor: &Editor) -> Result<Option<Response<Body>>, Problem> {
+        let Some((saved, target, _)) = self.repository_of(asked, editor)? else { return Ok(None) };
+        let files = read_code(&self.client(saved.with, asked.project, &saved.place.repository)?, &saved.place, saved.pull.as_ref())?;
+        let repository = Repository { target, to: saved.place.to, files, waiting: saved.started };
+        send_json(200, &editor.exports(Some(&repository))?).map(Some)
+    }
+
+    /// It goes with the next pull request.
+    fn begin_code(&self, request: &Request, asked: &Asked<'_>, editor: &Editor) -> Result<Option<Response<Body>>, Problem> {
+        let CodeBody { target: wanted, view } = read_json(request)?;
+        let _turn = self.publishing.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((mut saved, target, design)) = self.repository_of(asked, editor)? else { return Ok(None) };
+        if wanted != target {
+            return Ok(None);
+        }
+        let (name, _) = design.first_code(target, view.as_deref()).ok_or_else(|| refused(422, NO_CODE))?;
+        let file = format!("{}/{name}", saved.place.to);
+        if !saved.started.contains(&name) {
+            saved.started.push(name);
+            self.save_place(asked.path, &saved)?;
+        }
+        send_json(200, &json!({ "file": file })).map(Some)
+    }
+
+    fn publish_design(&self, request: &Request, asked: &Asked<'_>, editor: &Editor) -> Answer {
         json_of(request)?;
         self.limits.check(&format!("publish {}", asked.path), 30)?;
         // Two at once would write over each other.
         let _turn = self.publishing.lock().unwrap_or_else(PoisonError::into_inner);
         let mut saved = self.place_of(asked.path)?.ok_or_else(|| refused(422, "Choose first the repository that the design goes to."))?;
         let client = self.client(saved.with, asked.project, &saved.place.repository)?;
-        let design = design()?.map_err(|problem| refused(422, &problem))?;
+        let design = editor.design()?.map_err(|problem| refused(422, &problem))?;
         let name = name_for(asked.path);
-        let published = publish(&client, &design, &saved.place, saved.pull.as_ref(), &name, &format!("Update the design {name}"))?;
-        if published.pull.is_some() {
-            saved.pull = published.pull.clone();
+        let published = publish(&client, &design, &saved.place, saved.pull.as_ref(), &saved.started, &name, &format!("Update the design {name}"))?;
+        if published.pull.is_some() || !saved.started.is_empty() {
+            saved.started.clear();
+            saved.pull = published.pull.clone().or(saved.pull);
             self.save_place(asked.path, &saved)?;
         }
         send_json(200, &published)

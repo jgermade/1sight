@@ -26,6 +26,7 @@
   const LinkPanel = await import('./LinkPanel.html')
   const MapView = await import('./MapView.html')
   const IntegrationView = await import('./IntegrationView.html')
+  const ExportView = await import('./ExportView.html')
   const TryView = await import('./TryView.html')
   const ViewPanel = await import('./ViewPanel.html')
   const ImagePicker = await import('./ImagePicker.html')
@@ -68,6 +69,10 @@
 
   const { source, siteStyles, siteMargin, siteProblems, revisions, setView, compiled, diagnostics, connected, problem, undoable, redoable, apply, setText, setTexts, setItem, addLanguage, makeTranslatable, setValues, setName, designValues, brand, self, setBrand, setExport, load, addImage, hasImages, connect, undo, redo } = useProject()
 
+  const { GitHub } = await import('./github')
+  const github = $raw(new GitHub())
+  void github.load()
+
   const WIDTHS = $raw([
     { label: 'Phone', icon: 'phone', value: 375 },
     { label: 'Tablet', icon: 'tablet', value: 768 },
@@ -99,18 +104,21 @@
   /** The address of the mode, when none of its views is open. No name has a slash. */
   const STRUCTURE = '/structure'
   const INTEGRATION = '/integration'
+  const EXPORT = '/export'
   /** Every component. */
   const BOARD = '/components'
-  type Mode = 'components' | 'structure' | 'integration'
+  type Mode = 'components' | 'structure' | 'integration' | 'export'
   /** The one that stays while the user goes into the components of a view. */
   let keptMode: Mode | undefined
   const modeOf = (() => {
     let last: Mode = 'components'
     // What is open may have just been deleted.
     return (kept: Mode | undefined, open: string, views: readonly string[], components: readonly string[]): Mode =>
-      (last = kept ?? (open === INTEGRATION ? 'integration' : open === STRUCTURE || views.includes(open) ? 'structure' : open === BOARD || components.includes(open) ? 'components' : last))
+      (last = kept ?? (open === INTEGRATION ? 'integration' : open === EXPORT ? 'export' : open === STRUCTURE || views.includes(open) ? 'structure' : open === BOARD || components.includes(open) ? 'components' : last))
   })()
   const mode = derived(() => modeOf(keptMode, wanted, viewNames.value, names.value))
+  /** Without the canvas and its panels. */
+  const isAlone = derived(() => mode.value === 'integration' || mode.value === 'export')
   const listed = derived(() => (mode.value === 'structure' ? viewNames.value : names.value))
   /** The components that others go inside. */
   const nestable = derived((): ReadonlySet<string> => new Set([...compiled.value?.project.components.values() ?? []].filter(({ slots }) => slots.length > 0).map(({ name }) => name)))
@@ -261,7 +269,7 @@
     search = ''
     isNaming = false
     naming = undefined
-    open(next === 'integration' ? INTEGRATION : next === 'structure' ? STRUCTURE : last !== undefined && (last === BOARD || has(last)) ? last : names.value[0] ?? '')
+    open(next === 'integration' ? INTEGRATION : next === 'export' ? EXPORT : next === 'structure' ? STRUCTURE : last !== undefined && (last === BOARD || has(last)) ? last : names.value[0] ?? '')
     // Without any component, nothing says which mode it is.
     if (mode.value !== next) keptMode = next
   }
@@ -1020,7 +1028,7 @@
   })
 </script>
 
-<div class="app" :class="{ 'narrow-left': narrow.left, 'narrow-right': narrow.right, alone: mode.value === 'integration' }" :inert="isSeparating" @keydown="$event.key === 'Escape' && onEscape()">
+<div class="app" :class="{ 'narrow-left': narrow.left, 'narrow-right': narrow.right, alone: isAlone.value }" :inert="isSeparating" @keydown="$event.key === 'Escape' && onEscape()">
   <aside :if="narrow.left" class="rail" aria-label="Tools">
     <button type="button" class="fold left" aria-label="Show the panel" title="Show the panel" @click="setNarrow('left', false)"><AppIcon name="expand" /></button>
     <InsertPanel :if="view.value" :components="paletteComponents.value" :thumbs="undefined" :isNarrow="true" @insert="insert($event.detail)" />
@@ -1083,7 +1091,8 @@
       <div :if="!self.value?.isBrand" class="joined modes" role="group" aria-label="Mode">
         <button type="button" :aria-pressed="mode.value === 'components'" title="The pieces of the design" @click="setMode('components')"><AppIcon name="component" />Components</button>
         <button type="button" :aria-pressed="mode.value === 'structure'" title="The screens, made of components" @click="setMode('structure')"><AppIcon name="structure" />Structure<span :if="lost.value > 0" class="count" :title="`${lost.value} that nothing takes to`">{{ lost.value }}</span></button>
-        <button type="button" :aria-pressed="mode.value === 'integration'" title="What it is exported to, and the code that it needs" @click="setMode('integration')"><AppIcon name="integration" />Integration</button>
+        <button type="button" :aria-pressed="mode.value === 'integration'" title="Your code in the design: what each view asks of it" @click="setMode('integration')"><AppIcon name="integration" />Integration</button>
+        <button type="button" :aria-pressed="mode.value === 'export'" title="What the design becomes, and where it goes" @click="setMode('export')"><AppIcon name="export" />Export</button>
       </div>
       <nav class="trail" aria-label="Trail">
         <span :if="mode.value === 'structure' && component.value" style="display: contents"><button type="button" @click="setMode('structure')">Map</button><span aria-hidden="true">›</span></span>
@@ -1091,11 +1100,11 @@
         <span :each="visited, index in trail" :key="index" style="display: contents">
           <button type="button" @click="leaveTo(index)">{{ visited.component }}</button><span aria-hidden="true">›</span>
         </span>
-        <h1>{{ mode.value === 'integration' ? 'Integration' : isMap.value ? 'Map' : isBoard.value ? 'All the components' : component.value ?? self.value?.name ?? '1sight' }}</h1>
+        <h1>{{ mode.value === 'integration' ? 'Integration' : mode.value === 'export' ? 'Export' : isMap.value ? 'Map' : isBoard.value ? 'All the components' : component.value ?? self.value?.name ?? '1sight' }}</h1>
       </nav>
       <button :if="viewNames.value.length > 0 && mode.value === 'structure'" type="button" class="opener" :aria-pressed="trying !== undefined" title="Go through the app, with the examples as its data" @click="trying ? trying = undefined : tryApp()"><AppIcon name="play" /><span>Try</span></button>
       <button :if="component.value" type="button" class="opener" :aria-pressed="isChecking" :title="fillers.value.length > 0 ? `${fillers.value.length} to fill in. Check it and the accessibility` : 'Check the accessibility'" @click="isChecking = !isChecking"><AppIcon name="check" /><span>Check</span><i :if="fillers.value.length > 0" class="tally" aria-hidden="true">{{ fillers.value.length }}</i></button>
-      <button :if="mode.value !== 'integration'" type="button" class="opener" :aria-pressed="!selectedRow.value && !narrow.right" title="Colors, spaces and fonts of the design (Escape)" @click="showDesign()"><AppIcon name="palette" /><span>Design</span></button>
+      <button :if="!isAlone.value" type="button" class="opener" :aria-pressed="!selectedRow.value && !narrow.right" title="Colors, spaces and fonts of the design (Escape)" @click="showDesign()"><AppIcon name="palette" /><span>Design</span></button>
       <div class="joined" role="group" aria-label="History">
         <button type="button" aria-label="Undo" :disabled="!undoable.value" :title="undoable.value && `Undo the last change, in ${undoable.value}`" @click="step('undo')"><AppIcon name="undo" /></button>
         <button type="button" aria-label="Redo" :disabled="!redoable.value" :title="redoable.value && `Redo the next change, in ${redoable.value}`" @click="step('redo')"><AppIcon name="redo" /></button>
@@ -1113,10 +1122,10 @@
         <button type="button" class="counted" aria-label="Next text to translate" :title="`${pending.value.length} to translate. Go to the next one`" @click="translateNext()"><AppIcon name="next" /><i class="tally" aria-hidden="true">{{ pending.value.length }}</i></button>
         <button type="button" aria-label="List of texts to translate" title="All of them, in a list" @click="isListingTexts = true"><AppIcon name="list" /></button>
       </div>
-      <div :if="mode.value !== 'integration' && (!isMap.value || trying)" class="joined" role="group" aria-label="Canvas width">
+      <div :if="!isAlone.value && (!isMap.value || trying)" class="joined" role="group" aria-label="Canvas width">
         <button :each="known in WIDTHS" :key="known.label" type="button" :aria-label="known.label" :title="known.value ? `${known.label}, ${known.value}px` : 'The whole width'" :aria-pressed="width === known.value" @click="setWidth(known.value)"><AppIcon :name="known.icon" /></button>
       </div>
-      <div :if="mode.value !== 'integration' && !isMap.value && !trying" class="joined" role="group" aria-label="Zoom">
+      <div :if="!isAlone.value && !isMap.value && !trying" class="joined" role="group" aria-label="Zoom">
         <button type="button" aria-label="Zoom out" title="Zoom out (Ctrl+wheel)" @click="setZoom(shownZoom.value / 1.25)"><AppIcon name="minus" /></button>
         <button type="button" class="zoom" title="Real size, or the whole width" @click="toggleZoom()">{{ Math.round(shownZoom.value * 100) }}%</button>
         <button type="button" aria-label="Zoom in" title="Zoom in (Ctrl+wheel)" @click="setZoom(shownZoom.value * 1.25)"><AppIcon name="plus" /></button>
@@ -1125,8 +1134,17 @@
         <button type="button" :aria-pressed="!isEveryWidth" :title="`Style changes only apply with ${narrowQuery.value}`" @click="setEveryWidth(false)">Up to {{ widthLimit(narrowQuery.value) }}px</button>
         <button type="button" :aria-pressed="isEveryWidth" title="Style changes apply at every width" @click="setEveryWidth(true)">Every width</button>
       </div>
+      <button :if="github.state.value?.place && mode.value !== 'export'" type="button" class="opener" :disabled="github.isPublishing.value" :title="`A pull request in ${github.state.value.place.repository}`" @click="github.publish()"><AppIcon name="export" />{{ github.isPublishing.value ? 'Publishing…' : 'Publish' }}</button>
     </header>
 
+    <div :if="github.problem.value" class="alert dismissible" role="alert">
+      <span>{{ github.problem.value }}</span>
+      <button type="button" @click="github.dismiss()">Dismiss</button>
+    </div>
+    <div :if="github.result.value" class="alert dismissible done" role="status">
+      <span>{{ github.result.value.text }} <a :if="github.result.value.pull" :href="github.result.value.pull.url" target="_blank" rel="noopener">Open it</a></span>
+      <button type="button" @click="github.dismiss()">Dismiss</button>
+    </div>
     <p :if="!connected.value" class="alert" role="alert">Not connected. Check that the onesight process is running.</p>
     <div :if="problem.value && adding.value.length === 0" class="alert dismissible" role="alert">
       <span>{{ problem.value }}</span>
@@ -1146,7 +1164,8 @@
       </ul>
     </div>
 
-    <IntegrationView :if="mode.value === 'integration'" :turn="source.value" @set="setExport($event.detail)" @open="open($event.detail)" />
+    <IntegrationView :if="mode.value === 'integration'" :turn="source.value" @open="open($event.detail)" @export="setMode('export')" />
+    <ExportView :elseif="mode.value === 'export'" :turn="source.value" :github="github" :name="self.value?.name ?? 'design'" @set="setExport($event.detail)" />
     <TryView
       :elseif="trying && compiled.value" :project="compiled.value.project" :start="trying" :siteStyles="siteStyles.value" :margin="siteMargin.value" :width="width" :examplesOf="examplesOf"
       @close="trying = undefined"
@@ -1236,7 +1255,7 @@
     />
     <nav class="crumbs" aria-label="Selection">
       <button :each="row in ancestors.value" :key="row.id" type="button" :aria-current="row.id === selectedId.value" @click="select(row.id, selectedItems)">{{ row.name }}</button>
-      <span :if="ancestors.value.length === 0" class="note">{{ trying ? 'Use it as who visits it. No code runs, and nothing is saved.' : isMap.value ? 'Pull from the point of an event to the view that it takes to, or to an empty place for a new one.' : mode.value === 'integration' ? 'What goes to a directory is written in onesight.json. The code of the views is yours: 1sight begins it, and never changes it.' : isBoard.value ? 'Click a component to open it. What you change in the values of the design is seen in all of them.' : 'Click an element to select it.' }}</span>
+      <span :if="ancestors.value.length === 0" class="note">{{ trying ? 'Use it as who visits it. No code runs, and nothing is saved.' : isMap.value ? 'Pull from the point of an event to the view that it takes to, or to an empty place for a new one.' : mode.value === 'integration' ? 'The code of the views is yours: 1sight begins it, and never changes it.' : mode.value === 'export' ? 'What the design becomes is written in onesight.json. The code that is exported is written again each time.' : isBoard.value ? 'Click a component to open it. What you change in the values of the design is seen in all of them.' : 'Click an element to select it.' }}</span>
       <span :if="hint" class="keys">{{ hint }}</span>
     </nav>
   </main>

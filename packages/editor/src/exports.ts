@@ -9,7 +9,8 @@ export type Router = 'history' | 'vue-router'
 export type Shape = 'components' | 'web' | 'application'
 
 export interface ExportSettings {
-  readonly to: string
+  /** Without it, the code is only downloaded or published. */
+  readonly to: string | null
   readonly as: Shape
   readonly pages: string | null
   readonly prefixFirst: boolean
@@ -21,6 +22,8 @@ export interface CodeFile {
   readonly file: string
   readonly exists: boolean
   readonly is_unfinished: boolean
+  /** It goes with the next pull request. */
+  readonly is_waiting: boolean
 }
 export interface ViewCode extends CodeFile {
   readonly view: string
@@ -32,6 +35,8 @@ export interface ViewCode extends CodeFile {
 export interface Exporting {
   readonly target: Target
   readonly settings: ExportSettings
+  /** Whether there is a place for the code of the views. */
+  readonly has_place: boolean
   readonly notes: readonly string[]
   readonly views: readonly ViewCode[]
   readonly shared: CodeFile | null
@@ -69,24 +74,40 @@ export const reshaped = (settings: ExportSettings, as: Shape): ExportSettings =>
 /** As `onesight.json` has it: only what is not the usual. */
 export function written(settings: ExportSettings): unknown {
   const { to, as, pages, prefixFirst, endSlash, router, render } = settings
-  if (as === 'components') return to
+  if (as === 'components') return to ?? {}
   return {
-    to, as, ...(as === 'web' && { ...(pages && { pages }), ...(render === 'server' && { render }) }), ...(as === 'application' && router && { router }),
+    ...(to && { to }), as, ...(as === 'web' && { ...(to && pages && { pages }), ...(render === 'server' && { render }) }), ...(as === 'application' && router && { router }),
     ...(hasAddresses(settings) && { ...(prefixFirst && { prefixFirst }), ...(endSlash !== slashIn(as) && { endSlash }) }),
   }
 }
 
-export type CodeState = 'none' | 'missing' | 'started' | 'ready'
+export type CodeState = 'none' | 'waiting' | 'missing' | 'started' | 'ready'
 /** How the code of a view is: whether it asks for something, and whether somebody wrote it. */
-export function stateOf({ exists, is_unfinished, missing, needs_pages, data, events }: ViewCode): CodeState {
+export function stateOf({ exists, is_unfinished, is_waiting, missing, needs_pages, data, events }: ViewCode): CodeState {
   if (exists) return is_unfinished ? 'started' : missing.length > 0 ? 'missing' : 'ready'
+  if (is_waiting) return 'waiting'
   return needs_pages || missing.length > 0 ? 'missing' : data.length + events.length > 0 ? 'ready' : 'none'
 }
-export const STATES: Readonly<Record<CodeState, string>> = { none: 'Needs no code', missing: 'Needs code', started: 'Started', ready: 'Ready' }
+export const STATES: Readonly<Record<CodeState, string>> = { none: 'Needs no code', waiting: 'In the next Publish', missing: 'Needs code', started: 'Started', ready: 'Ready' }
 
-export async function readIntegration(): Promise<Integration | undefined> {
-  const response = await fetch('api/exports').catch(() => undefined)
-  return response?.ok ? await response.json() as Integration : undefined
+/** With the code that is in GitHub, if the design is published there: it takes longer, and it can fail. */
+export async function readIntegration(withCode = false): Promise<{ found?: Integration; problem?: string }> {
+  const response = await fetch(withCode ? 'api/exports?code' : 'api/exports').catch(() => undefined)
+  if (response?.ok) return { found: await response.json() as Integration }
+  if (!withCode || !response) return {}
+  const { error } = await response.json().catch(() => ({})) as { error?: string }
+  return { ...await readIntegration(), ...(error && { problem: error }) }
+}
+
+/** The code of an export and its images, in one file that the browser saves. Gives what went wrong. */
+export async function download(target: Target, name: string): Promise<string | undefined> {
+  const response = await fetch(`api/download?target=${target}`).catch(() => undefined)
+  if (!response) return 'It was not downloaded: there is no connection.'
+  if (!response.ok) return (await response.json().catch(() => undefined) as { error: string } | undefined)?.error ?? 'It could not be downloaded.'
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await response.blob()), download: `${name}-${target}.zip` })
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+  return undefined
 }
 
 /** Begins a file of code, and says what went wrong. */

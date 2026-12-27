@@ -47,7 +47,14 @@ pub fn export_to_site(directory: &Path) -> io::Result<Exported> {
     };
     let mut result = Exported::default();
     for (target, settings) in &loaded.settings.export {
-        let path = &settings.to;
+        let Some(path) = &settings.to else {
+            // Only to say what there is to know.
+            match code_of(*target, settings, &project, &layers.project, &IndexSet::new()) {
+                Err(error) => result.problems.push(error.to_string()),
+                Ok(code) => drop(result.targets.insert(*target, code.warnings)),
+            }
+            continue;
+        };
         let output = resolve(directory, path);
         let mut problem = problem_with(&output, directory, &loaded.root)?;
         if let (None, Some(brand)) = (&problem, &layers.brand) {

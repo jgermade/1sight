@@ -69,33 +69,40 @@ it('makes the app of GitHub, and takes a design there', async () => {
   await page.getByRole('dialog', { name: 'Server' }).getByRole('link', { name: '1sight test' }).waitFor()
 
   await page.goto(`${own.url}acme/apps/web/-/`)
-  await page.getByRole('button', { name: 'Integration' }).click()
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  await page.getByRole('button', { name: 'React', exact: true }).click()
+  const card = page.getByRole('region', { name: 'GitHub' })
+  await card.getByRole('button', { name: 'Connect' }).click()
   const connecting = page.getByRole('form', { name: 'Connect GitHub' })
   await expect.poll(() => connecting.getByRole('combobox', { name: /^Repository/ }).inputValue()).toBe('acme/site')
-  await connecting.getByLabel('Framework').selectOption('react')
   await connecting.getByRole('button', { name: 'Connect' }).click()
 
-  const card = page.getByRole('region', { name: 'GitHub' })
   await card.getByRole('button', { name: 'Publish' }).click()
-  await card.getByText('There is a new pull request').waitFor()
+  await page.getByText('There is a new pull request').waitFor()
   expect(await card.getByRole('link', { name: 'Open the pull request 1' }).getAttribute('href')).toBe('https://github.com/acme/site/pull/1')
   expect(github.files('1sight/acme-web')).toContain('src/design/my-hero/my-hero.tsx')
 
   // Its settings change in the same place.
-  await card.getByText('What goes there, and where').click()
+  await card.getByText('Where in the repository').click()
   await card.getByLabel('Its code goes to').fill('src/ui')
   await page.keyboard.press('Enter')
-  await expect.poll(async () => (await (await page.request.get(`${own.url}acme/apps/web/-/api/github`)).json()).place.settings).toBe('src/ui')
-  await card.getByRole('button', { name: /^Application/ }).click()
-  await expect.poll(() => card.getByRole('button', { name: /^Application/ }).getAttribute('aria-pressed')).toBe('true')
+  await expect.poll(async () => (await (await page.request.get(`${own.url}acme/apps/web/-/api/github`)).json()).place.to).toBe('src/ui')
   allow(/422/)
   await card.getByLabel('Branch of the site').fill('other')
   await page.keyboard.press('Enter')
   await card.getByText('acme/site has no branch "other".').waitFor()
 
+  // From any other mode, it is in the bar.
+  await page.getByRole('button', { name: 'Components', exact: true }).click()
+  await page.getByRole('button', { name: 'Publish' }).click()
+  await page.getByText('It is in the pull request that was open').waitFor()
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  await card.getByText('Where in the repository').click()
+
   // With a token, from the address that people copy.
   await card.getByRole('button', { name: 'Disconnect' }).click()
   await card.getByRole('button', { name: 'Disconnect acme/site' }).click()
+  await card.getByRole('button', { name: 'Connect' }).click()
   await connecting.getByRole('button', { name: /^A token/ }).click()
   await connecting.getByRole('textbox', { name: 'Repository' }).fill('https://github.com/acme/site.git')
   await connecting.getByLabel('Token').fill('good_token')

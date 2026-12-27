@@ -1112,7 +1112,7 @@
           "properties": {
             "to": {
               "type": "string",
-              "description": "Directory for the code alone, relative to onesight.json, such as \"../src/design\"."
+              "description": "Directory for the code alone, relative to onesight.json, such as \"../src/design\". Without it, nothing is written: the user downloads the code or publishes it from the editor."
             },
             "as": {
               "type": "string",
@@ -1152,9 +1152,6 @@
               "description": "With addresses: whether they end with \"/\". If omitted, only the ones of a web do."
             }
           },
-          "required": [
-            "to"
-          ],
           "additionalProperties": false
         }
       },

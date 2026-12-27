@@ -29,3 +29,4 @@ pub mod values;
 pub mod watch;
 pub mod workspace;
 pub mod yaml;
+pub mod zip;
