@@ -34,6 +34,7 @@ use crate::content::load_content;
 use crate::exports::export_to_site;
 use crate::files::{load_layers, load_project, save_files};
 use crate::findings::describe_findings;
+use crate::github::changes::{Published, Publisher};
 use crate::images::{ImageError, SiteImage, list_brand_images, list_images, save_brand_image, save_file};
 use crate::integration::{CodeFile, Exporting, exports_of, written_exports};
 use crate::paths::relative;
@@ -63,6 +64,8 @@ pub struct Tools {
     pub selections: Option<Arc<Selections>>,
     /// Where the files that are too large for a message are sent. Only over HTTP.
     pub uploads: Option<Arc<Uploads>>,
+    /// Who takes the design to GitHub. Only in a server with accounts.
+    pub publisher: Option<Arc<dyn Publisher>>,
 }
 
 pub struct ToolResult {
@@ -232,6 +235,7 @@ impl Tools {
         static ALL: LazyLock<Vec<Value>> = LazyLock::new(|| serde_json::from_str(include_str!("tools.json")).expect("the file is part of the program"));
         let is_there = |tool: &&Value| match tool["name"].as_str() {
             Some("get_selection") => self.selections.is_some(),
+            Some("publish") => self.publisher.is_some(),
             // There are two: the one that returns the code only reads.
             Some("export") => tool["annotations"]["readOnlyHint"] == self.output.is_none(),
             _ => true,
@@ -259,6 +263,7 @@ impl Tools {
             "check_accessibility" => read(name, arguments).and_then(|arguments| self.check_accessibility(&arguments)),
             "read_exports" => self.read_exports(),
             // Without them, it could be read as if it were to stop exporting.
+            "publish" => self.publish(self.publisher.as_deref()?),
             "set_export" if arguments.get("settings").is_none() => Err(invalid(name, "missing field `settings`")),
             "set_export" => read(name, arguments).and_then(|arguments| self.set_export(&arguments)),
             "export" => read(name, arguments).and_then(|arguments| self.export(&arguments)),
@@ -601,6 +606,18 @@ impl Tools {
         let saved = saved(self.workspace.enter().set_export(*target, settings.as_ref()), "It was already so.")?;
         let now = self.read_exports()?;
         Ok(ToolResult { content: saved.content.into_iter().chain(now.content).collect(), is_error: false })
+    }
+
+    fn publish(&self, publisher: &dyn Publisher) -> Answer {
+        let directory = self.workspace.enter().directory.to_path_buf();
+        let Published { pull, written, deleted, is_new } = publisher.publish(&directory).map_err(|failure| failure.message)?;
+        let Some(pull) = pull else { return text(&["The repository has the design as it is now, so there is no pull request.".into()]) };
+        let what = match (is_new, written + deleted) {
+            (true, _) => "There is a new pull request",
+            (false, 0) => "The pull request already has the design as it is now",
+            (false, _) => "The changes are in the pull request that was open",
+        };
+        text(&[format!("{what}: {}\nFiles written: {written}. Deleted: {deleted}. A person has to review it and merge it.", pull.url)])
     }
 
     fn export(&self, ExportArguments { target, component }: &ExportArguments) -> Answer {

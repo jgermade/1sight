@@ -232,6 +232,30 @@ it('is connected by the owners, and used by the editors, and nobody sees the tok
   expect((await olga.ask(API)).json).toMatchObject({ place: null })
 })
 
+it('is published by an assistant only if an owner allows it', async () => {
+  const ana = await setUp()
+  const leo = await invite(ana, 'leo@example.com', 'editor')
+  const { json: { token } } = await leo.ask('api/account/tokens', { name: 'Claude', project: 'acme' })
+  const mcp = async (method: string, params: object = {}): Promise<any> => {
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
+    return (await (await fetch(`${server.url}acme/apps/web/-/mcp`, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).json()).result
+  }
+  const publish = async (): Promise<string> => (await mcp('tools/call', { name: 'publish' })).content[0].text
+  expect((await mcp('tools/list')).tools.map(({ name }: { name: string }) => name)).toContain('publish')
+  expect(await publish()).toContain('Choose first the repository')
+  await ana.ask(API, withToken)
+  expect(await publish()).toContain('An owner of the project can allow it')
+  expect(await leo.ask(API, { ...withToken, assistants: true })).toMatchObject({ status: 403 })
+  expect(github.pulls).toEqual([])
+
+  expect((await ana.ask(API, { ...withToken, token: '', assistants: true })).json.place).toMatchObject({ assistants: true })
+  expect(await publish()).toMatch(/^There is a new pull request: https:\/\/github\.com\/acme\/site\/pull\/1\n/)
+  expect(await publish()).toContain('already has the design as it is now')
+  expect(github.files('main')).toEqual([''])
+  await ana.ask(API, { ...withToken, token: '', assistants: false })
+  expect(await publish()).toContain('Assistants cannot publish')
+})
+
 it('works with an app of GitHub that an administrator makes', async () => {
   const ana = await setUp()
   const olga = await invite(ana, 'olga@example.com', 'owner')

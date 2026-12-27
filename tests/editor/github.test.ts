@@ -82,6 +82,12 @@ it('makes the app of GitHub, and takes a design there', async () => {
   expect(await card.getByRole('link', { name: 'Open the pull request 1' }).getAttribute('href')).toBe('https://github.com/acme/site/pull/1')
   expect(github.files('1sight/acme-web')).toContain('src/design/my-hero/my-hero.tsx')
 
+  // An assistant can do it only from here on.
+  const place = async () => (await (await page.request.get(`${own.url}acme/apps/web/-/api/github`)).json()).place
+  expect(await place()).toMatchObject({ assistants: false })
+  await card.getByLabel('Assistants can publish').click()
+  await expect.poll(place).toMatchObject({ assistants: true })
+
   // Its settings change in the same place.
   await card.getByText('Where in the repository').click()
   await card.getByLabel('Its code goes to').fill('src/ui')

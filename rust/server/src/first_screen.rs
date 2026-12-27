@@ -12,11 +12,12 @@ use serde_json::json;
 use tokio::net::TcpListener;
 use url::Url;
 
-use crate::accounts::github::Asked;
+use crate::accounts::github::{Asked, Assistants};
 use crate::accounts::store::Role;
 use crate::accounts::{Accounts, Who};
 use crate::entries::{DEPTH, Entry, find_entries};
 use crate::files::{load_project, write};
+use crate::github::changes::Publisher;
 use crate::home::{EntryKind, HomeError, create_entry, read_entries, remove_entry, rename_entry, restore_entry, trashed_path};
 use crate::http::{Editor, Options, limit_of};
 use crate::images::list_brand_images;
@@ -302,8 +303,15 @@ impl FirstScreen {
             return Ok(Some(opened.clone()));
         }
         let address = self.accounts.as_ref().map(|accounts| accounts.address().to_owned());
+        let publisher = self
+            .accounts
+            .clone()
+            .map(|accounts| -> Arc<dyn Publisher> { Arc::new(Assistants { accounts, path: path.into(), project: entry.project.clone() }) });
         let home = "../".repeat(address_of(path).matches('/').count());
-        let editor = Editor::open(self.root.join(path), Options { output: None, home: Some(home), address, prefix: address_of(path), ..self.options.clone() })?;
+        let editor = Editor::open(
+            self.root.join(path),
+            Options { output: None, home: Some(home), address, prefix: address_of(path), publisher, ..self.options.clone() },
+        )?;
         let opened = Opened { editor, project: entry.project };
         editors.insert(path.into(), opened.clone());
         Ok(Some(opened))

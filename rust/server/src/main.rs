@@ -217,6 +217,7 @@ async fn serve(Arguments { directory, output, port, is_home, shown, url, .. }: &
         home: None,
         address: None,
         prefix: String::new(),
+        publisher: None,
     };
     let listener = listen(*port).await.map_err(|error| match error.kind() {
         io::ErrorKind::AddrInUse => io::Error::other(format!("Port {port} is in use. Choose another with --port.")),
@@ -262,7 +263,14 @@ async fn until_stopped() -> io::Result<()> {
 
 /// One message per line, answered in order: a change can count on the one before it.
 fn answer_input(Arguments { directory, output, .. }: Arguments) -> io::Result<ExitCode> {
-    let tools = Tools { workspace: Arc::new(Workspace::new(directory)), output, scripts: Arc::new(load_scripts(None)), selections: None, uploads: None };
+    let tools = Tools {
+        workspace: Arc::new(Workspace::new(directory)),
+        output,
+        scripts: Arc::new(load_scripts(None)),
+        selections: None,
+        uploads: None,
+        publisher: None,
+    };
     let mut printer = io::stdout().lock();
     for line in io::stdin().lock().split(b'\n') {
         let line = line?;

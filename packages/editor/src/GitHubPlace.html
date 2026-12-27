@@ -26,6 +26,9 @@
     }
   }
 
+  // An assistant may have published since the editor opened.
+  void github.load()
+
   let isConnecting = false
   let source: 'app' | 'token' = 'token'
   let repositories: readonly string[] | undefined
@@ -49,6 +52,13 @@
     const place = state.value?.place
     if (place) void attempt(() => github.save({ ...place, target, ...next }))
   }
+  const allow = async (box: HTMLInputElement): Promise<void> => {
+    const wanted = box.checked
+    const place = state.value?.place
+    if (place) await attempt(() => github.save({ ...place, target, assistants: wanted }))
+    // It shows what the server has, also when it could not be.
+    box.checked = state.value?.place?.assistants ?? false
+  }
   let isLeaving = false
   const forget = () => attempt(async () => {
     isLeaving = false
@@ -68,6 +78,11 @@
   <p :else class="hint">A pull request in the repository of the site, with the code and its images. The design stays here.{{ state.value?.isOwner ? '' : ' An owner of the project can connect it.' }}</p>
   <p :if="problem" class="alert" role="alert">{{ problem }}</p>
   <p :if="state.value?.place?.pull"><a class="action pull" :href="state.value.place.pull.url" target="_blank" rel="noopener">Open the pull request {{ state.value.place.pull.number }}</a></p>
+  <label :if="state.value?.place && state.value.isOwner" class="allowed">
+    <input type="checkbox" :checked="state.value.place.assistants" :disabled="isBusy" @change="allow($event.target)">
+    <span>Assistants can publish<small>Through MCP, only as a pull request in this repository. A person merges it.</small></span>
+  </label>
+  <p :elseif="state.value?.place" class="hint">{{ state.value.place.assistants ? 'Assistants can publish too, through MCP.' : 'Assistants cannot publish. An owner of the project can allow it.' }}</p>
   <details :if="state.value?.place && state.value.isOwner" class="notes">
     <summary>Where in the repository</summary>
     <div class="places">

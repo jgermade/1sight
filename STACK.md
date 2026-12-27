@@ -136,7 +136,7 @@ rust/target/release/onesight ~/designs --serve --url https://design.example.com
 - In Export, a design goes to GitHub as a pull request (`rust/server/src/github`, `accounts/github.rs`): the exported code and the images that it uses.
   - It enters with an app of GitHub that an administrator makes in Server (its key makes tokens of an hour, for one repository), or with a token
     that an owner gives for their project. Both are in `accounts.db`, and the browser never gets them back. Only administrators choose a repository
-    of the app, because it can be of another project. Editors can publish.
+    of the app, because it can be of another project. Editors can publish. Assistants too, with `publish` of MCP, if an owner allows it for that design (off at first).
   - It writes only in a branch `1sight/…` and never over what others did. It deletes only what it exported, and does not touch `*.code.ts`.
   - "Integration" reads those files from the repository when the export has no directory. The ones that it begins go with the next pull request.
   - `ONESIGHT_GITHUB_API` changes the address of the API, for the tests. GitHub Enterprise is not supported.

@@ -111,6 +111,8 @@ There are two ways to enter in GitHub:
 - **A token for a project.** An owner pastes a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for that
   repository, with *Contents* and *Pull requests* in *Read and write*.
 
+An assistant can publish too, if an owner turns on *Assistants can publish* there. It can only open or update that pull request: a person merges it.
+
 ## License
 
 [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), as you prefer. What you design and the code that you export are yours. Each release has in

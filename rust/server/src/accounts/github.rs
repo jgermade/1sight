@@ -2,7 +2,8 @@
 //! server, or a token that an owner gives for their project. What enters is never given back to the browser.
 
 use std::io;
-use std::sync::PoisonError;
+use std::path::Path;
+use std::sync::{Arc, PoisonError};
 
 use axum::body::Body;
 use axum::http::{HeaderValue, Method, Response, header};
@@ -12,8 +13,8 @@ use serde_json::{Value, json};
 
 use super::store::Role;
 use super::{Accounts, MINUTE, Who, denied, is_same, lock, now, secret};
-use crate::github::changes::{Design, Place, Pull, name_for, publish, read_code};
-use crate::github::{App, Client, Failure, is_branch, is_repository};
+use crate::github::changes::{Design, Place, Published, Publisher, Pull, name_for, publish, read_code, read_design};
+use crate::github::{App, Client, Failure, failure, is_branch, is_repository};
 use crate::http::Editor;
 use crate::integration::{NO_CODE, Repository};
 use crate::local::{Answer, Problem, Request, json_of, read_json, refused, send, send_json};
@@ -48,6 +49,9 @@ struct SavedPlace {
     /// The code of the user that begins with the next pull request, by its path from the one of the export.
     #[serde(default)]
     started: Vec<String>,
+    /// Whether an assistant can publish. Only the owners say it.
+    #[serde(default)]
+    assistants: bool,
 }
 
 #[derive(Deserialize)]
@@ -58,6 +62,8 @@ struct PlaceBody {
     /// Without one, the project keeps the one that it has.
     #[serde(default)]
     token: String,
+    #[serde(default)]
+    assistants: bool,
 }
 
 #[derive(Deserialize)]
@@ -187,21 +193,21 @@ impl Accounts {
         send_json(200, &app.map(|app| app.repositories()).transpose()?.unwrap_or_default())
     }
 
-    fn client(&self, with: With, project: &str, repository: &str) -> Result<Client, Problem> {
+    fn client(&self, with: With, project: &str, repository: &str) -> Result<Client, Failure> {
         match with {
             With::App => {
-                let app: App = self.json_setting(APP)?.ok_or_else(|| refused(422, "This server has no app of GitHub any more."))?;
+                let app: App = self.json_setting(APP)?.ok_or_else(|| failure("This server has no app of GitHub any more."))?;
                 Ok(app.client_for(repository)?)
             }
             With::Token => {
-                let token = self.store.setting(&format!("{TOKEN}{project}"))?.ok_or_else(|| refused(422, "The project has no token of GitHub."))?;
+                let token = self.store.setting(&format!("{TOKEN}{project}"))?.ok_or_else(|| failure("The project has no token of GitHub."))?;
                 Ok(Client::new(Some(token)))
             }
         }
     }
 
     fn set_place(&self, request: &Request, asked: &Asked<'_>) -> Answer {
-        let PlaceBody { with, mut place, token } = read_json(request)?;
+        let PlaceBody { with, mut place, token, assistants } = read_json(request)?;
         if asked.who.role(asked.project) < Some(Role::Owner) {
             return Err(refused(403, "Only the owners of the project can do that."));
         }
@@ -240,7 +246,7 @@ impl Accounts {
             self.store.set_setting(&format!("{TOKEN}{}", asked.project), token)?;
         }
         let (pull, started) = old.map(|old| (old.pull, old.started)).unwrap_or_default();
-        self.save_place(asked.path, &SavedPlace { with, place, pull, started })?;
+        self.save_place(asked.path, &SavedPlace { with, place, pull, started, assistants })?;
         self.show_github(asked)
     }
 
@@ -295,18 +301,46 @@ impl Accounts {
     fn publish_design(&self, request: &Request, asked: &Asked<'_>, editor: &Editor) -> Answer {
         json_of(request)?;
         self.limits.check(&format!("publish {}", asked.path), 30)?;
+        send_json(200, &self.publish(asked.path, asked.project, || editor.design(), |_| true)?)
+    }
+
+    /// `can` says whether who asks can do it, with the place as it is at that moment.
+    fn publish(
+        &self,
+        path: &str,
+        project: &str,
+        design: impl FnOnce() -> io::Result<Result<Design, String>>,
+        can: impl FnOnce(&SavedPlace) -> bool,
+    ) -> Result<Published, Failure> {
         // Two at once would write over each other.
         let _turn = self.publishing.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut saved = self.place_of(asked.path)?.ok_or_else(|| refused(422, "Choose first the repository that the design goes to."))?;
-        let client = self.client(saved.with, asked.project, &saved.place.repository)?;
-        let design = editor.design()?.map_err(|problem| refused(422, &problem))?;
-        let name = name_for(asked.path);
+        let mut saved = self.place_of(path)?.ok_or_else(|| failure("Choose first the repository that the design goes to, in Export."))?;
+        if !can(&saved) {
+            return Err(failure("Assistants cannot publish this design. An owner of the project can allow it in Export, in GitHub."));
+        }
+        let client = self.client(saved.with, project, &saved.place.repository)?;
+        let design = design()?.map_err(failure)?;
+        let name = name_for(path);
         let published = publish(&client, &design, &saved.place, saved.pull.as_ref(), &saved.started, &name, &format!("Update the design {name}"))?;
         if published.pull.is_some() || !saved.started.is_empty() {
             saved.started.clear();
             saved.pull = published.pull.clone().or(saved.pull);
-            self.save_place(asked.path, &saved)?;
+            self.save_place(path, &saved)?;
         }
-        send_json(200, &published)
+        Ok(published)
+    }
+}
+
+/// What lets the assistants of a design publish it.
+pub struct Assistants {
+    pub accounts: Arc<Accounts>,
+    pub path: String,
+    pub project: String,
+}
+
+impl Publisher for Assistants {
+    fn publish(&self, directory: &Path) -> Result<Published, Failure> {
+        self.accounts.limits.check(&format!("publish {}", self.path), 30).map_err(|_| failure("It was published too many times. Wait ten minutes."))?;
+        self.accounts.publish(&self.path, &self.project, || read_design(directory), |place| place.assistants)
     }
 }

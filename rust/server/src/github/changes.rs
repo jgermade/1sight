@@ -294,6 +294,11 @@ pub fn read_code(client: &Client, place: &Place, last: Option<&Pull>) -> Result<
     code_in(place, &Branch::read(client, &place.repository, open.as_ref().map_or(&place.branch, |(head, _)| head))?)
 }
 
+/// Who can publish a design without the editor.
+pub trait Publisher: Send + Sync {
+    fn publish(&self, directory: &Path) -> Result<Published>;
+}
+
 /// Opens a pull request with what changed, or adds it to the last one if it is still open. Nothing is ever written over what others
 /// did. `started` is the code of the user to begin, `name` the one of the branch, and `title` says what the change is.
 pub fn publish(client: &Client, design: &Design, place: &Place, last: Option<&Pull>, started: &[String], name: &str, title: &str) -> Result<Published> {

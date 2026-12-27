@@ -188,13 +188,15 @@ impl Calls {
                     scripts: scripts_of(given.get(2)?),
                     selections: None,
                     uploads: None,
+                    publisher: None,
                 };
                 mcp::answer(&tools, given.0[3].to_string().as_bytes()).unwrap_or_default()
             }
             "startHttp" | "startHome" => {
                 let (directory, port) = (path()?, given.get::<u16>(1)?);
                 let assets = Arc::new(load_assets(given.get::<Option<PathBuf>>(2)?.as_deref())?);
-                let options = Options { output: None, scripts: scripts_of(given.get(3)?), assets, home: None, address: None, prefix: String::new() };
+                let options =
+                    Options { output: None, scripts: scripts_of(given.get(3)?), assets, home: None, address: None, prefix: String::new(), publisher: None };
                 let server = handle.block_on(async {
                     let listener = listen(port).await?;
                     if name == "startHttp" { start_http(&directory, listener, options).await } else { start_home(&directory, listener, options).await }
@@ -205,7 +207,7 @@ impl Calls {
             }
             "startServer" => {
                 let assets = Arc::new(load_assets(given.get::<Option<PathBuf>>(3)?.as_deref())?);
-                let options = Options { output: None, scripts: scripts_of(None), assets, home: None, address: None, prefix: String::new() };
+                let options = Options { output: None, scripts: scripts_of(None), assets, home: None, address: None, prefix: String::new(), publisher: None };
                 let url = Url::parse(&given.get::<String>(1)?).map_err(std::io::Error::other)?;
                 let (directory, port) = (path()?, given.get(2)?);
                 let (server, code) = handle.block_on(async { start_server(&directory, listen(port).await?, url, options).await })?;

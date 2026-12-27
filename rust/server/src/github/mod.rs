@@ -31,6 +31,12 @@ pub struct Failure {
 
 type Result<T> = std::result::Result<T, Failure>;
 
+impl From<std::io::Error> for Failure {
+    fn from(error: std::io::Error) -> Self {
+        failure(error.to_string())
+    }
+}
+
 pub fn failure(message: impl Into<String>) -> Failure {
     Failure { status: None, message: message.into() }
 }

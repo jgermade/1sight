@@ -53,6 +53,7 @@ The format:
 
 Where the code goes is in onesight.json: read_exports says it, with the code that each view asks of the user, and set_export
 changes it. Choose the framework and its shape (components, a web or an application) with the user, not for them.
+If there is a publish tool, it opens a pull request that other people see: call it only when the user asks for it.
 
 If there is a get_selection tool, the user works in an editor next to you: call it when they say
 "this" without naming it.

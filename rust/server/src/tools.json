@@ -1212,6 +1212,24 @@
     }
   },
   {
+    "name": "publish",
+    "title": "Open a pull request with the code",
+    "description": "Take the exported code of the design, with its images, to the repository of the site in GitHub. It opens a pull request, or adds the changes to the one that is open, and never writes in the branch of the site. Only when the user asks for it. An owner of the project has to allow it in the editor.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": true
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "export",
     "title": "Export to a framework",
     "description": "Return the code of a component for Vue, React, Svelte, jq79 or Astro. Never edit exported code by hand.",

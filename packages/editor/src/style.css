@@ -874,3 +874,5 @@ a.home-link:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
 .connect :is(input, select) { padding: 6px 8px; border: 0; border-radius: 7px; background: var(--surface); color: var(--text); }
 .alert.done { background: var(--panel); color: var(--text); }
 .integration .inline { padding: 0; border: 0; background: none; color: var(--text); text-decoration: underline; }
+.allowed { display: flex; gap: 8px; align-items: start; }
+.allowed small { display: block; color: var(--muted); }

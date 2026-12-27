@@ -24,7 +24,7 @@ use crate::browser::{Scripts, check_accessibility};
 use crate::exports::export_to_site;
 use crate::files::{load_layers, load_project, read_brand_name};
 use crate::findings::problems_in;
-use crate::github::changes::{Design, read_design};
+use crate::github::changes::{Design, Publisher, read_design};
 use crate::images::{ImageError, list_brand_images, list_images, save_brand_image, save_image};
 use crate::integration::{EXPORTS, Integration, Repository, exports_of};
 use crate::local::{
@@ -57,6 +57,7 @@ pub struct Options {
     pub address: Option<String>,
     /// Where the editor is from the address of the server.
     pub prefix: String,
+    pub publisher: Option<Arc<dyn Publisher>>,
 }
 
 const MAX_IMAGE: usize = 30_000_000;
@@ -201,6 +202,7 @@ impl Editor {
             scripts,
             selections: Some(Arc::clone(&selections)),
             uploads: Some(Arc::clone(&uploads)),
+            publisher: options.publisher.clone(),
         };
         let editor = Arc::new(Self {
             directory,

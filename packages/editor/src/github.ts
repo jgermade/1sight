@@ -14,6 +14,8 @@ export interface GitHubPlace {
   readonly to: string
   readonly pages: string | null
   readonly public: string
+  /** Whether an assistant can publish, through MCP. */
+  readonly assistants: boolean
   readonly pull: Pull | null
 }
 export interface GitHubState {
