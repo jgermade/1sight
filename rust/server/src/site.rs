@@ -20,8 +20,10 @@ use crate::values::Sources;
 
 #[derive(Clone, Debug, Default)]
 pub struct Site {
-    /// Its global styles in one text. They are never exported.
+    /// Its global styles in one text. Of them, only the fonts are exported.
     pub styles: String,
+    /// The part of them that declares the fonts of `onesight.json`.
+    pub fonts: String,
     /// Pixels around the component, or `None` for the usual space.
     pub margin: Option<u32>,
     pub problems: Vec<String>,
@@ -132,6 +134,7 @@ pub fn load_site(directory: &Path) -> io::Result<Site> {
     // The last ones, so that nothing of the styles goes over what is declared here.
     let (fonts, problems) = styles_of(&loaded.settings.fonts, &site)?;
     site.styles += &fonts;
+    site.fonts = fonts;
     site.problems.extend(problems);
     let root = site.root.clone();
     site.watched.retain(|path| path.starts_with(&root));

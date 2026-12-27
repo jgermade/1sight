@@ -34,13 +34,13 @@ use crate::content::load_content;
 use crate::exports::export_to_site;
 use crate::files::{load_layers, load_project, save_files};
 use crate::findings::describe_findings;
-use crate::fonts::site_settings;
+use crate::fonts::{FONT_SHEET, font_sheet, site_settings};
 use crate::github::changes::{Published, Publisher};
 use crate::images::{ImageError, SiteImage, list_brand_images, list_images, save_brand_image, save_file};
 use crate::integration::{CodeFile, Exporting, exports_of, written_exports};
 use crate::paths::{extension, relative};
 use crate::selection::{Selection, Selections};
-use crate::settings::SETTINGS;
+use crate::settings::{SETTINGS, load_settings};
 use crate::site::{Site, load_site};
 use crate::uploads::{Uploads, Wanted};
 use crate::values::ValueChange;
@@ -700,11 +700,15 @@ impl Tools {
             return Err(unknown_component(&project, component));
         }
         let compiled = compile_project(&project).map_err(|found| problems(&project, &found).unwrap_or_default())?;
-        let code = export(*target, &compiled).map_err(|error| error.to_string())?;
+        let mut code = export(*target, &compiled).map_err(|error| error.to_string())?;
         let warnings =
             |list: Vec<&String>| (!list.is_empty()).then(|| section("warnings", &list.into_iter().map(String::as_str).collect::<Vec<_>>().join("\n")));
         if let Some(output) = &self.output {
             let directory = output.join(name_of_target(*target)?);
+            let fonts = load_settings(session.directory).and_then(|loaded| font_sheet(session.directory, &loaded.settings.fonts)).map_err(failed)?;
+            if let Some(fonts) = fonts {
+                fonts.add_to(&mut code, std::fs::read(directory.join(FONT_SHEET)).ok().as_deref());
+            }
             let changed = save_files(&directory, &code.files).map_err(failed)?;
             let mut parts = vec![
                 format!("Exported {} components to {}.", compiled.components.len(), directory.display()),

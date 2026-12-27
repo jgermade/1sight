@@ -14,6 +14,7 @@ use onesight_export::web::{self, WebOptions};
 use onesight_export::{ExportResult, Target, export};
 
 use crate::files::{load_layers, save_files};
+use crate::fonts::{FONT_SHEET, font_sheet};
 use crate::paths::{children, relative, resolve, within};
 use crate::settings::{ExportSettings, Render, RouterKind, SETTINGS, Shape, load_settings};
 
@@ -46,12 +47,18 @@ pub fn export_to_site(directory: &Path) -> io::Result<Exported> {
         }
     };
     let mut result = Exported::default();
+    let fonts = font_sheet(directory, &loaded.settings.fonts)?;
     for (target, settings) in &loaded.settings.export {
         let Some(path) = &settings.to else {
             // Only to say what there is to know.
             match code_of(*target, settings, &project, &layers.project, &IndexSet::new()) {
                 Err(error) => result.problems.push(error.to_string()),
-                Ok(code) => drop(result.targets.insert(*target, code.warnings)),
+                Ok(mut code) => {
+                    if let Some(fonts) = &fonts {
+                        fonts.add_to(&mut code, None);
+                    }
+                    result.targets.insert(*target, code.warnings);
+                }
             }
             continue;
         };
@@ -70,7 +77,10 @@ pub fn export_to_site(directory: &Path) -> io::Result<Exported> {
         let code = code_of(*target, settings, &project, &layers.project, &with_code);
         match code {
             Err(error) => result.problems.push(error.to_string()),
-            Ok(code) => {
+            Ok(mut code) => {
+                if let Some(fonts) = &fonts {
+                    fonts.add_to(&mut code, std::fs::read(output.join(FONT_SHEET)).ok().as_deref());
+                }
                 result.changed.extend(save_files(&output, &code.files)?.into_iter().map(|file| output.join(file)));
                 result.changed.extend(remove_gone(&output, &project, &code.files)?);
                 result.targets.insert(*target, code.warnings.clone());

@@ -1128,7 +1128,7 @@
   {
     "name": "set_font",
     "title": "Declare a font",
-    "description": "Declare a family of fonts, change its files, or take it away, so that font-family can name it in any component. The files replace the ones that the family had, so call read_site first. They have to be in the site already: bring them with add_file. Taking a family away does not delete them. The font is shown in the design, and is not exported: the site has to declare it too, so say it to the user.",
+    "description": "Declare a family of fonts, change its files, or take it away, so that font-family can name it in any component. The files replace the ones that the family had, so call read_site first. They have to be in the site already: bring them with add_file. Taking a family away does not delete them. The exported code has them in fonts.css, which the site has to import once: say it to the user.",
     "inputSchema": {
       "type": "object",
       "properties": {
