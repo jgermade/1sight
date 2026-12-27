@@ -78,7 +78,7 @@ docker run -d --name onesight --init --user "$(id -u):$(id -g)" \
 docker logs onesight   # the code of the first time
 ```
 
-In Kubernetes, with [the chart](deploy/helm/onesight/README.md), or with `setup.sh install --method helm`, which asks for what it needs:
+In Kubernetes, with [the chart](deploy/helm/onesight/README.md), or with `setup.sh install --method helm`, which finds the ingress and the certificate of the cluster:
 
 ```sh
 helm install onesight oci://ghcr.io/jgermade/charts/onesight --namespace onesight --create-namespace \

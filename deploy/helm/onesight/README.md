@@ -11,7 +11,8 @@ helm install onesight oci://ghcr.io/jgermade/charts/onesight --namespace onesigh
   --set ingress.enabled=true --set ingress.className=nginx --set ingress.tlsSecret=design-example-com-tls
 ```
 
-`setup.sh install --method helm` asks for the same and does it. Then, the code to make the first account, which lasts an hour:
+`setup.sh install --method helm` finds the class of ingress and the certificate that the cluster has, and asks only to confirm
+them. If there is no certificate, it can install cert-manager with Let's Encrypt. Then, the code to make the first account, which lasts an hour:
 
 ```sh
 kubectl logs -n onesight deploy/onesight

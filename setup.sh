@@ -28,8 +28,12 @@ Without an action, it asks what to do.
   --domain NAME      helm: the address, as design.example.com
   --namespace NAME   helm: where (default onesight)
   --ingress-class C  helm: creates an ingress of that class
-  --tls-secret NAME  helm: the Secret with the certificate of the ingress
-  --tls-issuer NAME  helm: the ClusterIssuer of cert-manager that gives the certificate
+  Its certificate, if the one that it finds in the cluster is not the right one:
+  --tls-secret NAME        a Secret of the namespace
+  --tls-issuer NAME        a ClusterIssuer of cert-manager
+  --tls-certresolver NAME  a resolver of Traefik
+  --letsencrypt            from Let's Encrypt, with cert-manager, which is installed if needed
+  --no-tls                 none: TLS ends before the cluster
   -y, --yes          do not ask
 EOF
 }
@@ -43,7 +47,8 @@ RELEASE=onesight
 UNIT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/onesight.service"
 
 ACTION='' METHOD='' DIRECTORY='' PORT='' VERSION='' SERVICE='' YES=''
-DOMAIN='' NAMESPACE=onesight INGRESS_CLASS='' TLS_SECRET='' TLS_ISSUER=''
+DOMAIN='' NAMESPACE=onesight INGRESS_CLASS='' TLS='' TLS_NAME=''
+CERT_MANAGER=v1.21.3
 PREFIX="$HOME/.local"
 WORK=''
 
@@ -65,12 +70,13 @@ ask() {
   fi
   printf '%s' "${answer:-$2}"
 }
+is_name() { case "$1" in ''|*[!A-Za-z0-9._-]*|[._-]*|*[._-]) return 1 ;; esac; }
 confirm() { case "$(ask "$1 (y/n)" "${2:-y}")" in [yY]*) ;; *) return 1 ;; esac; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     install|reinstall|update|uninstall) ACTION=$1 ;;
-    --method|--directory|--port|--version|--prefix|--domain|--namespace|--ingress-class|--tls-secret|--tls-issuer)
+    --method|--directory|--port|--version|--prefix|--domain|--namespace|--ingress-class|--tls-secret|--tls-issuer|--tls-certresolver)
       [ $# -ge 2 ] || die "$1 needs a value."
       case "$1" in
         --method) METHOD=$2 ;;
@@ -81,10 +87,15 @@ while [ $# -gt 0 ]; do
         --domain) DOMAIN=$2 ;;
         --namespace) NAMESPACE=$2 ;;
         --ingress-class) INGRESS_CLASS=$2 ;;
-        --tls-secret) TLS_SECRET=$2 ;;
-        --tls-issuer) TLS_ISSUER=$2 ;;
+        --tls-*)
+          [ -z "$TLS" ] || die "The certificate comes from one place only."
+          TLS=${1#--tls-} TLS_NAME=$2
+          is_name "$TLS_NAME" || die "\"$TLS_NAME\" is not a name for Kubernetes." ;;
       esac
       shift ;;
+    --letsencrypt|--no-tls)
+      [ -z "$TLS" ] || die "The certificate comes from one place only."
+      case "$1" in --no-tls) TLS=none ;; *) TLS=letsencrypt ;; esac ;;
     --service) SERVICE=yes ;;
     --no-service) SERVICE=no ;;
     -y|--yes) YES=1 ;;
@@ -97,10 +108,9 @@ case "$METHOD" in ''|binary|docker|helm) ;; *) die "The method is binary, docker
 case "$PORT" in *[!0-9]*) die "\"$PORT\" is not a port." ;; esac
 case "$VERSION" in ''|v[0-9]*) ;; [0-9]*) VERSION="v$VERSION" ;; *) die "\"$VERSION\" is not a version." ;; esac
 case "$VERSION" in *[!A-Za-z0-9.-]*) die "\"$VERSION\" is not a version." ;; esac
-for name in "$DOMAIN" "$NAMESPACE" "$INGRESS_CLASS" "$TLS_SECRET" "$TLS_ISSUER"; do
+for name in "$DOMAIN" "$NAMESPACE" "$INGRESS_CLASS"; do
   case "$name" in *[!a-z0-9.-]*|[.-]*|*[.-]) die "\"$name\" is not a name for Kubernetes." ;; esac
 done
-if [ -n "$TLS_SECRET$TLS_ISSUER" ] && [ -z "$INGRESS_CLASS" ]; then die "The certificate is of the ingress. Give --ingress-class too."; fi
 PROGRAM="$PREFIX/bin/onesight"
 
 # What is installed
@@ -267,30 +277,188 @@ install_docker() {
   run_container
 }
 
+# What the cluster has. Without a certificate, the ingress gives one of its own that browsers refuse.
+
+# The default one, or the only one.
+find_ingress_class() {
+  kubectl get ingressclass -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.annotations.ingressclass\.kubernetes\.io/is-default-class}{"\n"}{end}' 2>/dev/null |
+    awk 'NF { count++; name = $1 } $2 == "true" && !found { found = $1 } END { if (found) print found; else if (count == 1) print name }'
+}
+
+# has_domain NAMESPACE SECRET: whether its certificate is for the address, also as *.example.com, and has not ended.
+has_domain() {
+  certificate=$(kubectl get secret --namespace "$1" "$2" -o jsonpath='{.data.tls\.crt}' 2>/dev/null | openssl base64 -d -A 2>/dev/null) || return 1
+  printf '%s\n' "$certificate" | openssl x509 -noout -checkend 0 >/dev/null 2>&1 || return 1
+  printf '%s\n' "$certificate" | openssl x509 -noout -text 2>/dev/null | grep -o 'DNS:[^, ]*' | grep -Fxq -e "DNS:$DOMAIN" -e "DNS:*.${DOMAIN#*.}"
+}
+
+# find_secret NAMESPACE|'': the first Secret with a certificate for the address, as NAMESPACE/NAME, there or in all of them.
+find_secret() {
+  if [ -n "$1" ]; then set -- --namespace "$1"; else set -- --all-namespaces; fi
+  kubectl get secrets "$@" --field-selector type=kubernetes.io/tls -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.metadata.name}{"\n"}{end}' 2>/dev/null |
+    while read -r space name; do if has_domain "$space" "$name"; then echo "$space/$name"; break; fi; done
+}
+
+# The certificate that Traefik gives when there is no other, if it is for the address.
+find_traefik_default() {
+  for kind in tlsstores.traefik.io tlsstores.traefik.containo.us; do
+    kubectl get "$kind" --all-namespaces -o jsonpath='{range .items[*]}{.metadata.namespace}{" "}{.metadata.name}{" "}{.spec.defaultCertificate.secretName}{"\n"}{end}' 2>/dev/null || true
+  done |
+    while read -r space store name; do if [ "$store" = default ] && [ -n "$name" ] && has_domain "$space" "$name"; then echo "$space/$name"; break; fi; done
+}
+
+# The only one, or the first that is not for tests.
+find_issuer() {
+  issuers=$(kubectl get clusterissuers.cert-manager.io -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null) || return 0
+  case "$issuers" in *'
+'*) printf '%s\n' "$issuers" | grep -iv staging | awk '/prod/ { print; found = 1; exit } !first { first = $0 } END { if (!found) print first }' ;; *) printf '%s' "$issuers" ;; esac
+}
+
+find_resolver() {
+  for kind in deployments daemonsets; do
+    kubectl get "$kind" --all-namespaces -o jsonpath='{range .items[*].spec.template.spec.containers[*]}{.args}{"\n"}{end}' 2>/dev/null || true
+  done | tr ',' '\n' | sed -n 's/.*--certificatesresolvers\.\([A-Za-z0-9_-]*\)\..*/\1/p' | head -n 1
+}
+
+choose_certificate() {
+  [ -z "$TLS" ] || return 0
+  step "Looking for a certificate for $DOMAIN in the cluster"
+  command -v openssl >/dev/null 2>&1 || say "    Without openssl, the ones that are there already cannot be read."
+  # The one that cert-manager made for this ingress. Taken as any other Secret, nobody would renew it.
+  if found=$(kubectl get secret --namespace "$NAMESPACE" onesight-tls -o jsonpath='{.metadata.annotations.cert-manager\.io/issuer-name}' 2>/dev/null) && [ -n "$found" ]; then
+    kind=issuer name=$found what="The issuer $found of cert-manager gave it before."
+  elif found=$(find_secret "$NAMESPACE") && [ -n "$found" ]; then
+    kind=secret name=${found#*/} what="The Secret $found is for that address."
+  elif found=$(find_traefik_default) && [ -n "$found" ]; then
+    kind=traefik name='' what="The default certificate of Traefik, $found, is for that address."
+  elif found=$(find_issuer) && [ -n "$found" ]; then
+    kind=issuer name=$found what="The issuer $found of cert-manager can give it."
+  elif found=$(find_resolver) && [ -n "$found" ]; then
+    kind=certresolver name=$found what="The resolver $found of Traefik can give it."
+  else
+    kind=''
+  fi
+  if [ -n "$kind" ]; then
+    say "    $what"
+    if confirm "Use it?"; then TLS=$kind TLS_NAME=$name; return 0; fi
+  else
+    say "    There is none."
+    found=$(find_secret '')
+    if [ -n "$found" ]; then say "    The Secret $found is for that address, but an ingress only takes the ones of its namespace: copy it to $NAMESPACE to use it."; fi
+  fi
+  if ! can_ask; then
+    say "    The ingress has no certificate. Say where it comes from with --letsencrypt or --tls-…, or --no-tls if it is before the cluster."
+    TLS=none
+    return 0
+  fi
+  say "Where does the certificate come from?"
+  say "  1) Let's Encrypt, with cert-manager. The address has to lead to this cluster, and its port 80 be open"
+  say "  2) A Secret of $NAMESPACE"
+  say "  3) An issuer of cert-manager"
+  say "  4) A resolver of Traefik"
+  say "  5) Nowhere: TLS ends before the cluster"
+  case "$(ask 'Choose one' 1)" in
+    1) TLS=letsencrypt; return 0 ;;
+    2) TLS=secret ;;
+    3) TLS=issuer ;;
+    4) TLS=certresolver ;;
+    5) TLS=none; return 0 ;;
+    *) die "Choose one of the numbers." ;;
+  esac
+  TLS_NAME=$(ask "Its name" "")
+  is_name "$TLS_NAME" || die "\"$TLS_NAME\" is not a name for Kubernetes."
+}
+
+# An issuer that answers to Let's Encrypt through the ingress.
+set_letsencrypt() {
+  if ! kubectl get crd clusterissuers.cert-manager.io >/dev/null 2>&1; then
+    confirm "Install cert-manager $CERT_MANAGER in the cluster, for all that it has?" || die "Nothing was installed. Say where the certificate comes from with --tls-…, or --no-tls."
+    step "Installing cert-manager $CERT_MANAGER"
+    helm upgrade --install cert-manager oci://quay.io/jetstack/charts/cert-manager --version "$CERT_MANAGER" --namespace cert-manager --create-namespace \
+      --set crds.enabled=true --wait --timeout 5m >&2 || die "cert-manager could not be installed."
+  fi
+  TLS=issuer TLS_NAME=letsencrypt-prod
+  ! kubectl get clusterissuer "$TLS_NAME" >/dev/null 2>&1 || return 0
+  step "Creating the issuer $TLS_NAME"
+  tries=0
+  # Just installed, it can take a moment to accept it.
+  until problem=$(kubectl apply -f - 2>&1 >/dev/null <<EOF
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: $TLS_NAME
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: $TLS_NAME-account
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: $INGRESS_CLASS
+EOF
+  ); do
+    tries=$((tries + 1))
+    [ "$tries" -lt 12 ] || die "The issuer could not be created: $problem"
+    sleep 5
+  done
+}
+
+choose_ingress() {
+  if [ -z "$INGRESS_CLASS" ]; then
+    INGRESS_CLASS=$(find_ingress_class)
+    if [ -n "$TLS" ]; then
+      [ -n "$INGRESS_CLASS" ] || die "The certificate is of the ingress. Give --ingress-class too."
+    elif ! can_ask; then
+      INGRESS_CLASS=''
+    elif [ -n "$INGRESS_CLASS" ]; then
+      confirm "Create an ingress for $DOMAIN, of the class $INGRESS_CLASS?" || INGRESS_CLASS=''
+    else
+      classes=$(kubectl get ingressclass --output name 2>/dev/null | sed 's/.*\///' | tr '\n' ' ')
+      if [ -n "$classes" ]; then
+        INGRESS_CLASS=$(ask "Create an ingress of which class? There are: ${classes% }. Empty for none" "")
+        case "$INGRESS_CLASS" in *[!a-z0-9.-]*) die "\"$INGRESS_CLASS\" is not a name for Kubernetes." ;; esac
+      fi
+    fi
+  fi
+  [ -n "$INGRESS_CLASS" ] || return 0
+  choose_certificate
+  if [ "$TLS" = letsencrypt ]; then set_letsencrypt; fi
+}
+
 install_helm() {
   say "The cluster is $(kubectl config current-context), and the namespace $NAMESPACE."
   confirm "Install it there?" || exit 0
   # Again with nothing new, it keeps what it had.
   if [ -z "$DOMAIN" ] && [ -z "$NOW" ]; then
-    DOMAIN=$(ask "What will its address be? As design.example.com" "")
+    DOMAIN=$(ask "What will its address be? As design.example.com" "" | tr '[:upper:]' '[:lower:]')
+    DOMAIN=${DOMAIN#https://} DOMAIN=${DOMAIN%/}
     case "$DOMAIN" in ''|*[!a-z0-9.-]*) die "It needs an address: --domain design.example.com" ;; esac
-    if [ -z "$INGRESS_CLASS" ] && can_ask; then
-      say "Classes of ingress: $(kubectl get ingressclass --output name 2>/dev/null | sed 's/.*\///' | tr '\n' ' ')"
-      INGRESS_CLASS=$(ask "Create an ingress of which class? Empty for none" "")
-      case "$INGRESS_CLASS" in *[!a-z0-9.-]*) die "\"$INGRESS_CLASS\" is not a name for Kubernetes." ;; esac
-    fi
   fi
+  if [ -n "$DOMAIN" ]; then choose_ingress; fi
   set --
   if [ -n "$DOMAIN" ]; then set -- "$@" --set "domain=$DOMAIN"; fi
   if [ -n "$INGRESS_CLASS" ]; then set -- "$@" --set ingress.enabled=true --set "ingress.className=$INGRESS_CLASS"; fi
-  if [ -n "$TLS_ISSUER" ]; then
-    set -- "$@" --set-string "ingress.annotations.cert-manager\\.io/cluster-issuer=$TLS_ISSUER"
-    TLS_SECRET=${TLS_SECRET:-onesight-tls}
+  if [ -n "$NOW" ] && [ -n "$TLS" ]; then
+    # What the certificate of before needed. If it stayed, cert-manager would write over a Secret of somebody.
+    set -- "$@" --set ingress.tlsSecret=
+    values=$(helm get values "$RELEASE" --namespace "$NAMESPACE" 2>/dev/null) || values=''
+    for name in cert-manager.io/cluster-issuer traefik.ingress.kubernetes.io/router.entrypoints traefik.ingress.kubernetes.io/router.tls traefik.ingress.kubernetes.io/router.tls.certresolver; do
+      case "$values" in *"$name:"*) set -- "$@" --set "ingress.annotations.$(printf '%s' "$name" | sed 's/\./\\./g')=null" ;; esac
+    done
   fi
-  if [ -n "$TLS_SECRET" ]; then set -- "$@" --set "ingress.tlsSecret=$TLS_SECRET"; fi
+  case "$TLS" in
+    secret) set -- "$@" --set "ingress.tlsSecret=$TLS_NAME" ;;
+    issuer) set -- "$@" --set-string "ingress.annotations.cert-manager\\.io/cluster-issuer=$TLS_NAME" --set ingress.tlsSecret=onesight-tls ;;
+    traefik|certresolver)
+      router='ingress.annotations.traefik\.ingress\.kubernetes\.io/router'
+      set -- "$@" --set-string "$router\\.entrypoints=websecure" --set-string "$router\\.tls=true"
+      if [ "$TLS" = certresolver ]; then set -- "$@" --set-string "$router\\.tls\\.certresolver=$TLS_NAME"; fi ;;
+  esac
   apply_chart "$@"
   # The address, and the code of the first time.
   kubectl logs --namespace "$NAMESPACE" "deploy/$RELEASE" >&2 || say "It is installed. The code of the first time is in its logs, which could not be read now."
+  if [ "$TLS" = issuer ]; then say "The certificate can take a minute. To see it: kubectl get certificate --namespace $NAMESPACE"; fi
 }
 
 update_binary() {
@@ -360,14 +528,12 @@ if [ -z "$METHOD" ]; then
   if can_ask && { has_docker || has_cluster; }; then
     say "How do you want to install it?"
     say "  1) As a program. Screenshots and the accessibility check need Chrome or Chromium"
-    if has_docker; then say "  2) In Docker, with everything"; fi
-    if has_cluster; then say "  3) In Kubernetes, for several people with accounts"; fi
-    case "$(ask 'Choose one' 1)" in
-      1) ;;
-      2) has_docker || die "Docker is not running."; METHOD=docker ;;
-      3) has_cluster || die "There is no cluster."; METHOD=helm ;;
-      *) die "Choose one of the numbers." ;;
-    esac
+    # Only what there is, one after another.
+    set -- binary
+    if has_docker; then set -- "$@" docker; say "  $#) In Docker, with everything"; fi
+    if has_cluster; then set -- "$@" helm; say "  $#) In Kubernetes, for several people with accounts"; fi
+    case "$(ask 'Choose one' 1)" in 1) ;; 2) METHOD=${2:-} ;; 3) METHOD=${3:-} ;; *) METHOD='' ;; esac
+    [ -n "$METHOD" ] || die "Choose one of the numbers."
   fi
 fi
 
