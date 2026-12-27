@@ -38,6 +38,11 @@ export type Operation =
       readonly default?: Literal | undefined
       readonly fixture?: unknown
     }
+  /**
+   * Takes from another component or view the props that the markup uses and are not there yet, such as the ones of a
+   * layout, with their types and their example. `names` takes only those.
+   */
+  | { readonly op: 'copyProps'; readonly from: string; readonly names?: readonly string[] | undefined }
   /** Whether who uses the component can leave a prop out. */
   | { readonly op: 'setProp'; readonly name: string; readonly optional: boolean }
   /** Takes away a prop that the markup does not use, with its values here and where the component is used. */

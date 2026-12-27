@@ -43,6 +43,8 @@ pub struct Fitting {
     pub ids: Vec<String>,
     /// What the data has, and the component does not show.
     pub without: Vec<String>,
+    /// The other props that it needs, which are not in the data. Only `lacking` finds these.
+    pub missing: Vec<String>,
     /// Whether it is for each thing of the list.
     pub is_each: bool,
     /// Whether it already takes data like this in the project.
@@ -252,10 +254,37 @@ pub fn fittings(takers: &[Taker], data: &impl Data, is_repeated: bool) -> Vec<Fi
         let each = || item.as_ref().filter(|_| !is_row).and_then(|item| fit(item, &taker.props, true));
         let (Fit { given, ids, without }, is_each) = fit(data, &taker.props, is_repeated).map(|fit| (fit, false)).or_else(|| Some((each()?, true)))?;
         let (is_used, is_item) = (is_used(&taker.uses, &given), taker.root.as_deref() == Some("li"));
-        Some(Fitting { component: taker.component.clone(), given, ids, without, is_each, is_used, is_item, is_piece: is_row || is_item })
+        Some(Fitting { component: taker.component.clone(), given, ids, without, missing: Vec::new(), is_each, is_used, is_item, is_piece: is_row || is_item })
     };
     let mut found: Vec<Fitting> = takers.iter().filter_map(fitting).collect();
     found.sort_by_key(|one| (!one.is_used, one.without.len(), usize::MAX - one.given.len()));
+    found
+}
+
+/// The components that take some data as a whole, but need something else.
+pub fn lacking(takers: &[Taker], data: &impl Data) -> Vec<Fitting> {
+    let fitting = |taker: &Taker| {
+        let whole = taker.props.iter().find(|prop| data.is_all_of(&prop.kind))?;
+        let is_needed = |prop: &&Prop| !prop.optional && prop.default.is_none() && prop.name != whole.name;
+        let missing: Vec<String> = taker.props.iter().filter(is_needed).map(|prop| prop.name.clone()).collect();
+        let given = IndexMap::from([(whole.name.clone(), String::new())]);
+        let is_used = is_used(&taker.uses, &given);
+        let is_item = taker.root.as_deref() == Some("li");
+        let is_piece = is_item || taker.root.as_deref().is_some_and(|root| ROWS.contains(&root));
+        (!missing.is_empty()).then(|| Fitting {
+            component: taker.component.clone(),
+            given,
+            ids: Vec::new(),
+            without: Vec::new(),
+            missing,
+            is_each: false,
+            is_used,
+            is_item,
+            is_piece,
+        })
+    };
+    let mut found: Vec<Fitting> = takers.iter().filter_map(fitting).collect();
+    found.sort_by_key(|one| (!one.is_used, one.missing.len()));
     found
 }
 

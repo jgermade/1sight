@@ -46,7 +46,7 @@ const read = (path: string): Promise<string> => readFile(join(directory, path), 
 describe('MCP server', () => {
   it('offers its tools and explains the format', async () => {
     const { tools } = await client.listTools()
-    expect(tools.map(({ name }) => name)).toEqual(['list_components', 'read_component', 'apply_ops', 'read_content', 'set_content', 'set_values', 'screenshot', 'check_accessibility', 'read_exports', 'set_export', 'export'])
+    expect(tools.map(({ name }) => name)).toEqual(['list_components', 'read_component', 'apply_ops', 'read_content', 'set_content', 'set_values', 'screenshot', 'show_images', 'check_accessibility', 'read_exports', 'set_export', 'export'])
     expect(client.getInstructions()).toContain('<template each=')
   })
 
@@ -226,11 +226,37 @@ describe('screenshot', () => {
     const [first, ...others] = await offered()
     expect(first).toMatch(/^intro: <a-head .* \(already used so; needs its own headingId; does not show button\)$/)
     expect(others).toContain(facts)
+    // It takes the whole part, but not only that.
+    await call('apply_ops', { component: 'a-hero', ops: [
+      { op: 'create', html: '<div><b>x</b></div>' },
+      { op: 'setType', name: 'Full', members: { title: 'string', lead: 'string', button: 'string' } },
+      { op: 'addProp', name: 'hero', type: 'Full', fixture: { title: 'One', lead: 'Two', button: 'Three' } },
+      { op: 'addProp', name: 'url', type: 'string', fixture: '#' },
+      { op: 'setText', node: [0, 0], text: '{hero.title}{url}' },
+    ] })
+    expect(await offered()).toContain('intro: <a-hero hero="{intro}"></a-hero> (also needs url)')
     // A text with markup would be seen as it is written, and one that a language lacks would be nothing.
     for (const lead of ['  lead: <b>Two</b>\n', '']) {
       await texts('en', lead)
       expect((await offered()).filter((line) => line.startsWith('more'))).toEqual([])
     }
+  })
+
+  it('shows the images of the site, to choose one', async () => {
+    expect((await call('show_images')).text).toContain('does not say which directory is "public"')
+    await writeFile(join(directory, 'onesight.json'), JSON.stringify({ public: 'public' }))
+    await mkdir(join(directory, 'public/images'), { recursive: true })
+    expect((await call('show_images')).text).toContain('The site has no images')
+    for (const [name, size] of [['red one', 20], ['blue', 10]]) {
+      await writeFile(join(directory, `public/images/${name}.svg`), `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="5"><rect width="9" height="9"/></svg>`)
+    }
+    await writeFile(join(directory, 'public/images/wrong.png'), 'x')
+    const { content } = await client.callTool({ name: 'show_images', arguments: {} }) as { content: { type: string; text?: string; data?: string }[] }
+    expect(content[0]!.text).toBe('1. /images/blue.svg (10x5)\n2. /images/red%20one.svg (20x5)\n3. /images/wrong.png (cannot be shown)')
+    expect(content[1]!.type).toBe('image')
+    expect(content[1]!.data!.length).toBeGreaterThan(1000)
+    expect((await call('show_images', { find: 'RED svg' })).text).toContain('1. /images/red%20one.svg')
+    expect((await call('show_images', { find: 'green' })).failed).toBe(true)
   })
 
   it('reads, shows and changes the texts of the site', async () => {
@@ -345,6 +371,18 @@ describe('check_accessibility', () => {
     const { text } = await call('check_accessibility', { component: 'user-list', fixtures: ['default', 'compact'] })
     expect(text.match(/color-contrast/g)).toHaveLength(1)
     expect(text).toMatch(/node 0\.1\.0\.0\.1\.0: <small>[^]*in: default\n/)
+  })
+
+  it('says together what a person has to review for the same reason', async () => {
+    await call('apply_ops', { component: 'a-word', ops: [{ op: 'create', html: '<i>four</i>' }] })
+    await call('apply_ops', { component: 'a-poster', ops: [
+      { op: 'create', html: '<div class="poster"><p>one</p><p>two</p><p>three</p><a-word></a-word></div>' },
+      { op: 'setStyle', selector: '.poster', declarations: { background: 'linear-gradient(red, blue)' } },
+    ] })
+    const { text } = await call('check_accessibility', { component: 'a-poster' })
+    expect(text).toContain('0 to fix, 4 to review by a person.')
+    expect(text.match(/color-contrast/g)).toHaveLength(1)
+    expect(text).toMatch(/To review by a person, 4 elements: .*\n  nodes 0\.0, 0\.1, 0\.2\n  written by a-word, in 0\.3: 1\n/)
   })
 
   it('tells apart what another component writes', async () => {

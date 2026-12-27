@@ -369,7 +369,7 @@ the part that decides it at this width changes.
 With the focus on a handle, the arrows change it by 1 and Page Up and Page Down by 10.
 
 With `--out <directory>` the `export` tool writes there; without it, it returns the code.
-`screenshot` and `check_accessibility` need Chromium: the one of `ONESIGHT_BROWSER`, the one of Playwright or one
+`screenshot`, `check_accessibility` and the pictures of `show_images` need Chromium: the one of `ONESIGHT_BROWSER`, the one of Playwright or one
 that is installed. The program drives it itself, and the pages have no network access.
 
 The verification commands are `check`, `build` and `test`, and the ones of `rust/`.
