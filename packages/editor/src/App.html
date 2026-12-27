@@ -39,7 +39,7 @@
   const StylePanel = await import('./StylePanel.html')
   const ValuesPanel = await import('./ValuesPanel.html')
   const VariantPanel = await import('./VariantPanel.html')
-  const { readFixtures, resolveFixture, serialize, widthLimit } = await import('@onesight/core')
+  const { readFixtures, resolveFixture, serialize, setStyle, widthLimit } = await import('@onesight/core')
   const { placeIn, renderStyles } = await import('@onesight/render')
   const { iconOfRow } = await import('./icons')
   const { layoutOf, newView } = await import('./layout')
@@ -334,6 +334,7 @@
   }
   /** The same while it is being saved: the next change starts from it. */
   let savingCss: string | undefined
+  let styleSaves = 0
   let hint = ''
   /** While the canvas is narrow, whether style changes are still for every width. */
   let isEveryWidth = false
@@ -362,10 +363,14 @@
     isSeparating = false
   }
   const saveStyle = async (change: Operation | readonly Operation[]): Promise<void> => {
-    const shown = previewCss
-    savingCss = shown
-    if (component.value) await apply(component.value, 'op' in change ? [change] : change)
-    if (savingCss === shown) savingCss = undefined
+    if (!component.value || !files.value) return
+    const ops = 'op' in change ? [change] : change
+    const turn = ++styleSaves
+    // Also for what was not tried before, as with the keyboard.
+    const shown = ops.reduce((css, op) => (op.op === 'setStyle' ? setStyle(css, op.selector, op.media, op.declarations) : css), savingCss ?? files.value.css)
+    $batch(() => { savingCss = previewCss = shown })
+    await apply(component.value, ops)
+    if (turn === styleSaves) savingCss = undefined
     // If it was not saved, the canvas goes back. Another change may have started meanwhile.
     if (previewCss === shown) previewCss = undefined
   }

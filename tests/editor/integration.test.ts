@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { startHttp, type RunningServer } from '../server/rust.js'
-import { allow, editorDirectory, page } from './harness.js'
+import { allow, editorDirectory, page, settled } from './harness.js'
 
 let site: string
 let running: RunningServer
@@ -95,8 +95,10 @@ it('changes where the code goes, says why it cannot, and goes back', async () =>
   await form.getByRole('button', { name: 'Export' }).click()
   const astro = page.getByRole('region', { name: 'Astro' })
   await astro.getByRole('button', { name: /^Web/ }).click()
+  await settled()
   await astro.getByLabel('A slash at the end of the addresses').click()
   await expect.poll(settings).toEqual({ margin: 0, export: { astro: { to: '../src/web', as: 'web', endSlash: false } } })
+  await settled()
   await astro.getByRole('button', { name: /^Made on each visit/ }).click()
   await expect.poll(settings).toEqual({ margin: 0, export: { astro: { to: '../src/web', as: 'web', render: 'server', endSlash: false } } })
   await expect.poll(() => read('src/web/web.ts')).toContain('function pageAt(')

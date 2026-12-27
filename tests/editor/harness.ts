@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { RunningServer } from '../server/rust.js'
 import { startHttp } from '../server/rust.js'
-import type { Browser, Page } from 'playwright'
+import type { Browser, Page, Request } from 'playwright'
 import { chromium } from 'playwright'
 import { build } from 'vite'
 import { afterAll, afterEach, beforeAll, beforeEach, expect } from 'vitest'
@@ -22,6 +22,8 @@ export let page: Page
 export let errors: string[]
 /** Browser errors that a test provokes. */
 let allowed: RegExp
+/** Changes that the editor does not know yet that are saved. */
+let unanswered: Set<Request>
 export const allow = (pattern: RegExp): void => { allowed = pattern }
 
 /** The canvas does not let scripts run. Chromium sometimes says so, although there are none in it. */
@@ -46,6 +48,10 @@ beforeEach(async () => {
   // Before the one of the test, to know what was missing.
   page.setDefaultTimeout(10_000)
   errors = []
+  unanswered = new Set()
+  page.on('request', (request) => { if (request.method() === 'POST' && !request.url().endsWith('/api/selection')) unanswered.add(request) })
+  page.on('requestfinished', (request) => unanswered.delete(request))
+  page.on('requestfailed', (request) => unanswered.delete(request))
   allowed = /^$/
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
@@ -74,7 +80,17 @@ export async function pick(selector: string): Promise<void> {
   await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2)
 }
 
-export const file = (path: string): Promise<string> => readFile(join(directory, path), 'utf8')
+/** Until the editor knows that what it has sent is saved. The files and the canvas can change before. */
+export async function settled(): Promise<void> {
+  // Some tests hold the answer.
+  for (let tries = 0; unanswered.size > 0 && tries < 50; tries++) await new Promise((done) => setTimeout(done, 20))
+  await page.evaluate(() => new Promise((done) => setTimeout(done)))
+}
+/** What a test does after looking at a file starts from what the editor knows. */
+export async function file(path: string): Promise<string> {
+  await settled()
+  return readFile(join(directory, path), 'utf8')
+}
 export const row = (id: string) => page.locator(`[data-node="${id}"]`)
 export const field = (label: string) => page.getByLabel('Inspector').getByLabel(label, { exact: true })
 export async function style(selector: string, property: string): Promise<string> {

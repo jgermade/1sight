@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { beforeEach, expect, it } from 'vitest'
-import { directory, file, open, page, preview, row } from './harness.js'
+import { directory, file, open, page, preview, row, settled } from './harness.js'
 
 /* Adding data that is already drawn, next to the selected element. */
 
@@ -60,6 +60,7 @@ it('adds one thing after another, inside or after the selected one', async () =>
   await add('intro Who')
   await expect.poll(() => preview('article').locator('> *').evaluateAll((all) => all.map(({ tagName }) => tagName))).toEqual(['H2', 'UL', 'P'])
 
+  await settled()
   // In an item, what each one has.
   await row('0.1.0.0').click()
   await panel().getByRole('button', { name: 'person.name', exact: false }).first().waitFor()

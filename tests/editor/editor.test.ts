@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import { describe, expect, it } from 'vitest'
-import { allow, choice, componentButton, directory, field, file, fill, marks, open, page, pick, preview, row, selectedNode, server, style } from './harness.js'
+import { allow, choice, componentButton, directory, field, file, fill, marks, open, page, pick, preview, row, selectedNode, server, style, settled } from './harness.js'
 
 describe('selection', () => {
   it('goes from the canvas to the tree, and marks every copy of a repeated node', async () => {
@@ -329,10 +329,13 @@ describe('structure', () => {
 
     await drag(await center(palette('Heading')), await point('.card', 0.5, 0.5))
     await preview('.card > h2').waitFor()
+    await settled()
     await drag(await center(palette('Text')), await point('.card h2', 0.5, 0.95))
     await preview('.card > h2 + p').waitFor()
+    await settled()
     await palette('app-button').click()
     await preview('.card > p + button').waitFor()
+    await settled()
 
     await row('0').click()
     await choice('Display', 'Grid').click()
@@ -399,10 +402,12 @@ describe('structure', () => {
     expect(await page.getByRole('button', { name: 'Move down' }).isDisabled()).toBe(true)
     await page.keyboard.press('Alt+ArrowUp')
     await expect.poll(() => selectedNode().getAttribute('data-node')).toBe('0.1')
+    await settled()
     await row('0.0').click()
     await row('0.0').press('Delete')
     await expect.poll(() => preview('ul').count()).toBe(0)
     await expect.poll(() => selectedNode().getAttribute('data-node')).toBe('0')
+    await settled()
     // The root element stays.
     await row('0').press('Delete')
     expect(await page.getByRole('button', { name: 'Delete', exact: true }).count()).toBe(0)
@@ -447,6 +452,7 @@ describe('structure', () => {
     await row('0.1.0.0.1.0').click()
     await page.getByRole('button', { name: 'Add a class' }).click()
     await expect.poll(() => field('class').inputValue()).toBe('small')
+    await settled()
     await field('Rule').selectOption('.small')
     await fill('Color', 'red')
     await expect.poll(() => file('user-list/user-list.css')).toContain('.small {\n  color: red;\n}')
