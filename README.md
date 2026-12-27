@@ -1,9 +1,11 @@
-# onesight
+# 1sight
 
-**[See what it does](https://jgermade.github.io/onesight/)**
+**[See what it does](https://jgermade.github.io/1sight/)**
 
 A visual editor for the components and pages of your sites, over files that are yours. It is also an MCP server, so an
 assistant such as Claude can design with you in the same files.
+
+The command, the packages and the files have its name in letters: `onesight`.
 
 - You draw with components: their HTML, their styles, their properties and their examples, in a [small format](docs/format.md).
 - A **project** has brands and apps. A **brand** has the colors, fonts, logos and components that its apps share.
@@ -17,15 +19,15 @@ assistant such as Claude can design with you in the same files.
 In Linux and macOS (Apple silicon), as a program or in Docker, and in Kubernetes for several people:
 
 ```sh
-curl -fsSL https://github.com/jgermade/onesight/releases/latest/download/setup.sh | sh
+curl -fsSL https://github.com/jgermade/1sight/releases/latest/download/setup.sh | sh
 ```
 
 It asks what to do. Run it again to update, reinstall or uninstall. It does not use `sudo`, and never deletes your designs.
 Without questions, and with every option:
 
 ```sh
-curl -fsSL https://github.com/jgermade/onesight/releases/latest/download/setup.sh | sh -s -- install --yes --directory ~/designs
-curl -fsSL https://github.com/jgermade/onesight/releases/latest/download/setup.sh | sh -s -- --help
+curl -fsSL https://github.com/jgermade/1sight/releases/latest/download/setup.sh | sh -s -- install --yes --directory ~/designs
+curl -fsSL https://github.com/jgermade/1sight/releases/latest/download/setup.sh | sh -s -- --help
 ```
 
 As a program, the screenshots and the accessibility check need Chrome or Chromium. The image of Docker has it. By hand:

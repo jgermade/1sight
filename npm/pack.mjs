@@ -23,8 +23,8 @@ for (const [system, { target, only }] of Object.entries(SYSTEMS)) {
   const archive = readdirSync(archives).find((name) => name.endsWith(`-${target}.tar.gz`))
   if (!archive) throw new Error(`There is no archive for ${target}.`)
   execFileSync('tar', ['-xzf', resolve(archives, archive), '-C', directory])
-  write(directory, { name: `@onesight/${system}`, version, description: `The program of onesight for ${system}.`, license, repository, homepage, files: ['*'], ...only })
-  writeFileSync(join(directory, 'README.md'), `The program of [onesight](https://www.npmjs.com/package/onesight) for ${system}. Install \`onesight\`, not this.\n`)
+  write(directory, { name: `@onesight/${system}`, version, description: `The program of 1sight for ${system}.`, license, repository, homepage, files: ['*'], ...only })
+  writeFileSync(join(directory, 'README.md'), `The program of [1sight](https://www.npmjs.com/package/onesight) for ${system}. Install \`onesight\`, not this.\n`)
 }
 const directory = join(output, 'onesight')
 cpSync(join(here, 'onesight'), directory, { recursive: true })

@@ -16,8 +16,8 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/jgermade/onesight.git",
+    "url": "git+https://github.com/jgermade/1sight.git",
     "directory": "npm/onesight"
   },
-  "homepage": "https://github.com/jgermade/onesight#readme"
+  "homepage": "https://github.com/jgermade/1sight#readme"
 }

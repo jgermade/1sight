@@ -63,7 +63,7 @@
     </select>
   </label>
   <p :if="uses && uses.outside.length > 0 && !isBlocked" class="outside">
-    Change it by hand in {{ list(uses.outside.slice(0, 5)) }}{{ uses.outside.length > 5 ? ` and ${uses.outside.length - 5} more` : '' }}: that code is not of onesight.
+    Change it by hand in {{ list(uses.outside.slice(0, 5)) }}{{ uses.outside.length > 5 ? ` and ${uses.outside.length - 5} more` : '' }}: that code is not of 1sight.
   </p>
   <span class="buttons">
     <button :if="!isBlocked" type="submit" class="action primary" :disabled="!canChange">{{ what === 'rename' ? 'Rename' : needsOther ? 'Replace and delete' : 'Delete' }}</button>

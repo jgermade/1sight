@@ -1,4 +1,4 @@
-onesight will be at https://{{ include "onesight.domain" . }}/
+1sight will be at https://{{ include "onesight.domain" . }}/
 {{- if not .Values.ingress.enabled }}
 
 There is no ingress: send that address, with its Host and with HTTPS, to the service {{ include "onesight.fullname" . }}, port {{ .Values.service.port }}.

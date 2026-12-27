@@ -9,9 +9,9 @@ let program
 try {
   program = createRequire(import.meta.url).resolve(`@onesight/${system}/onesight`)
 } catch {
-  console.error(`onesight has no program for ${system} here. There is one for Linux with glibc (x64 and arm64) and for macOS (arm64).
+  console.error(`1sight has no program for ${system} here. There is one for Linux with glibc (x64 and arm64) and for macOS (arm64).
 If this is one of them, install again without leaving out the optional dependencies. In others, use Docker:
-https://github.com/jgermade/onesight#install`)
+https://github.com/jgermade/1sight#install`)
   process.exit(1)
 }
 

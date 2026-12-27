@@ -1,4 +1,4 @@
-# The address of onesight, without https://. It is the only one that it answers to.
+# The address of 1sight, without https://. It is the only one that it answers to.
 domain: ""
 
 image:
@@ -10,7 +10,7 @@ image:
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 
-# onesight speaks HTTP. TLS is of the ingress, or of what is before the cluster.
+# 1sight speaks HTTP. TLS is of the ingress, or of what is before the cluster.
 ingress:
   enabled: false
   className: ""

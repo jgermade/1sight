@@ -48,7 +48,7 @@
   <p :if="problem" class="alert" role="alert">{{ problem }}</p>
   <div :if="found && targets.length === 0 && !isAdding" class="welcome">
     <h2>Where does the design go?</h2>
-    <p>onesight writes its code in your site after each change. You choose the framework, and how much of the site it makes.</p>
+    <p>1sight writes its code in your site after each change. You choose the framework, and how much of the site it makes.</p>
     <button :if="found.offered" type="button" class="action primary" @click="set(found.offered.target, found.offered.to)">Export to {{ TARGETS[found.offered.target] }}, in {{ found.offered.to }}</button>
     <button type="button" class="action" @click="isAdding = true">{{ found.offered ? 'Another place' : 'Choose' }}</button>
   </div>

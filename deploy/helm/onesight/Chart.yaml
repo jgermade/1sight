@@ -5,8 +5,8 @@ type: application
 # The workflow of releases writes both.
 version: 0.0.0
 appVersion: "v0.0.0"
-home: https://github.com/jgermade/onesight
+home: https://github.com/jgermade/1sight
 annotations:
   artifacthub.io/license: MIT OR Apache-2.0
 sources:
-  - https://github.com/jgermade/onesight
+  - https://github.com/jgermade/1sight

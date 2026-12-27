@@ -1,6 +1,6 @@
-# Chart of onesight
+# Chart of 1sight
 
-onesight for several people, with accounts, in Kubernetes: one pod, a volume with the designs and the accounts, and an ingress if you want it.
+1sight for several people, with accounts, in Kubernetes: one pod, a volume with the designs and the accounts, and an ingress if you want it.
 The image has Chromium, for the screenshots and the accessibility check.
 
 ## Install
@@ -18,7 +18,7 @@ them. If there is no certificate, it can install cert-manager with Let's Encrypt
 kubectl logs -n onesight deploy/onesight
 ```
 
-Deleting the pod gives another one. There, onesight also asks for a mail server, which sends the codes to enter.
+Deleting the pod gives another one. There, 1sight also asks for a mail server, which sends the codes to enter.
 
 ## What to know
 
@@ -38,7 +38,7 @@ Each release signs the chart, and it runs the image of that release by its diges
 
 ```sh
 cosign verify ghcr.io/jgermade/charts/onesight@sha256:<digest of CHART.txt> \
-  --certificate-identity-regexp '^https://github\.com/jgermade/onesight/\.github/workflows/release\.yml@refs/(heads/main|tags/v.*)$' \
+  --certificate-identity-regexp '^https://github\.com/jgermade/(onesight|1sight)/\.github/workflows/release\.yml@refs/(heads/main|tags/v.*)$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 

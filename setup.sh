@@ -1,7 +1,7 @@
 #!/bin/sh
-# Installs, reinstalls, updates or uninstalls onesight for the current user, as a program or in Docker, or in Kubernetes for several people.
+# Installs, reinstalls, updates or uninstalls 1sight for the current user, as a program or in Docker, or in Kubernetes for several people.
 #
-#   curl -fsSL https://github.com/jgermade/onesight/releases/latest/download/setup.sh | sh
+#   curl -fsSL https://github.com/jgermade/1sight/releases/latest/download/setup.sh | sh
 #
 # Without questions:
 #
@@ -38,9 +38,9 @@ Without an action, it asks what to do.
 EOF
 }
 
-REPO=jgermade/onesight
+REPO=jgermade/1sight
 RELEASES="${ONESIGHT_RELEASES:-https://github.com/$REPO/releases}"
-IMAGE="ghcr.io/$REPO"
+IMAGE=ghcr.io/jgermade/onesight
 CONTAINER=onesight
 CHART="${ONESIGHT_CHART:-oci://ghcr.io/jgermade/charts/onesight}"
 RELEASE=onesight
@@ -141,9 +141,9 @@ download() { curl -fsSL --proto '=https,file' --retry 3 -o "$2" "$1"; }
 
 find_version() {
   [ -z "$VERSION" ] || return 0
-  address=$(curl -fsSLI --proto '=https' -o /dev/null -w '%{url_effective}' "$RELEASES/latest") || die "There is no release of onesight to install."
+  address=$(curl -fsSLI --proto '=https' -o /dev/null -w '%{url_effective}' "$RELEASES/latest") || die "There is no release of 1sight to install."
   VERSION=${address##*/}
-  case "$VERSION" in v[0-9]*) ;; *) die "There is no release of onesight to install." ;; esac
+  case "$VERSION" in v[0-9]*) ;; *) die "There is no release of 1sight to install." ;; esac
 }
 
 target() {
@@ -157,8 +157,8 @@ target() {
 
 digest() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 
-# Only the workflow of releases of the repository can sign.
-SIGNER="^https://github\.com/jgermade/onesight/\.github/workflows/release\.yml@refs/(heads/main|tags/v[0-9.]+)\$"
+# Only the workflow of releases of the repository can sign. Until 0.1.0 it had the other name.
+SIGNER="^https://github\.com/jgermade/(onesight|1sight)/\.github/workflows/release\.yml@refs/(heads/main|tags/v[0-9.]+)\$"
 check_signature() {
   if ! command -v cosign >/dev/null 2>&1; then
     say "    The checksums are right. To check who signed them too, install cosign."
@@ -173,7 +173,7 @@ install_program() {
   TARGET=$(target) || die "There is no program for $(uname -s) $(uname -m). Try --method docker."
   file="onesight-$VERSION-$TARGET.tar.gz"
   WORK=$(mktemp -d)
-  step "Downloading onesight $VERSION"
+  step "Downloading 1sight $VERSION"
   download "$RELEASES/download/$VERSION/$file" "$WORK/$file" || die "The release $VERSION could not be downloaded."
   download "$RELEASES/download/$VERSION/SHA256SUMS.txt" "$WORK/sums" || die "The release $VERSION has no checksums."
   expected=$(awk -v file="$file" '$2 == file || $2 == "*" file { print $1 }' "$WORK/sums")
@@ -206,18 +206,18 @@ wait_for_it() {
   tries=0
   until curl -fsS -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null; do
     tries=$((tries + 1))
-    [ "$tries" -lt 40 ] || die "onesight does not answer. Look at: $1"
+    [ "$tries" -lt 40 ] || die "1sight does not answer. Look at: $1"
     sleep 0.25
   done
   say ""
-  say "onesight is at ${BOLD}http://127.0.0.1:$PORT/$PLAIN with the designs of $DIRECTORY"
+  say "1sight is at ${BOLD}http://127.0.0.1:$PORT/$PLAIN with the designs of $DIRECTORY"
 }
 
 set_service() {
   mkdir -p "$(dirname "$UNIT")"
   cat >"$UNIT" <<EOF
 [Unit]
-Description=onesight
+Description=1sight
 
 [Service]
 ExecStart="$PROGRAM" "$DIRECTORY" --home --port $PORT
@@ -245,7 +245,7 @@ run_container() {
 
 # With more options, or the values of the one that is there.
 apply_chart() {
-  step "Installing onesight $VERSION in Kubernetes"
+  step "Installing 1sight $VERSION in Kubernetes"
   helm upgrade --install "$RELEASE" "$CHART" --version "${VERSION#v}" --namespace "$NAMESPACE" --create-namespace \
     --reset-then-reuse-values --wait --timeout 5m "$@" >&2 || die "It could not be installed. Look at: kubectl get pods,events --namespace $NAMESPACE"
 }
@@ -508,7 +508,7 @@ done
 if [ -z "$ACTION" ]; then
   can_ask || die "Say what to do: install, reinstall, update or uninstall."
   if [ -z "$NOW" ]; then ACTION=install; else
-    say "onesight $NOW is installed ($METHOD)."
+    say "1sight $NOW is installed ($METHOD)."
     say "  1) Update"
     say "  2) Reinstall"
     say "  3) Uninstall"
@@ -518,9 +518,9 @@ if [ -z "$ACTION" ]; then
 fi
 
 if [ -z "$NOW" ]; then
-  case "$ACTION" in update|uninstall) die "onesight is not installed." ;; esac
+  case "$ACTION" in update|uninstall) die "1sight is not installed." ;; esac
 elif [ "$ACTION" = install ]; then
-  die "onesight $NOW is installed already ($METHOD). Use update or reinstall."
+  die "1sight $NOW is installed already ($METHOD). Use update or reinstall."
 fi
 
 if [ -z "$METHOD" ]; then
@@ -539,14 +539,14 @@ fi
 
 case "$ACTION" in
   uninstall)
-    confirm "Uninstall onesight $NOW? Your designs stay" || exit 0
+    confirm "Uninstall 1sight $NOW? Your designs stay" || exit 0
     "uninstall_$METHOD"
-    say "onesight is uninstalled. Your designs are where they were." ;;
+    say "1sight is uninstalled. Your designs are where they were." ;;
   update)
     find_version
-    if [ "$NOW" = "$VERSION" ]; then say "onesight $NOW is the one that you have."; exit; fi
+    if [ "$NOW" = "$VERSION" ]; then say "1sight $NOW is the one that you have."; exit; fi
     "update_$METHOD"
-    say "onesight is now $VERSION. It was $NOW." ;;
+    say "1sight is now $VERSION. It was $NOW." ;;
   *)
     find_version
     "install_$METHOD" ;;

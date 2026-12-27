@@ -60,15 +60,15 @@ describe('the program', () => {
     const { code, text } = await setup('install', '--version', '1.0.0')
     expect([code, text]).toEqual([0, expect.stringContaining(`onesight "${home}/designs" --home --port 4310`)])
     expect(await program()).toBe('onesight 1.0.0')
-    expect((await setup('install', '--version', 'v1.1.0')).text).toContain('onesight v1.0.0 is installed already (binary)')
-    expect((await setup('update', '--version', 'v1.1.0')).text).toContain('onesight is now v1.1.0. It was v1.0.0.')
+    expect((await setup('install', '--version', 'v1.1.0')).text).toContain('1sight v1.0.0 is installed already (binary)')
+    expect((await setup('update', '--version', 'v1.1.0')).text).toContain('1sight is now v1.1.0. It was v1.0.0.')
     expect(await program()).toBe('onesight 1.1.0')
     expect((await setup('update', '--version', 'v1.1.0')).text).toContain('is the one that you have')
 
     await writeFile(join(home, 'designs/mine.html'), 'a')
     expect((await setup('uninstall')).code).toBe(0)
     expect([await program(), await readFile(join(home, 'designs/mine.html'), 'utf8')]).toEqual([undefined, 'a'])
-    expect((await setup('uninstall')).text).toContain('onesight is not installed.')
+    expect((await setup('uninstall')).text).toContain('1sight is not installed.')
   })
 
   it('is only installed if it is the one that was released', async () => {
@@ -86,7 +86,7 @@ describe('the program', () => {
   it('starts with the session', async () => {
     await having('systemd')
     const directory = join(home, 'My designs')
-    expect((await setup('install', '--version', 'v1.0.0', '--service', '--directory', directory, '--port', '4400')).text).toContain('onesight is at http://127.0.0.1:4400/')
+    expect((await setup('install', '--version', 'v1.0.0', '--service', '--directory', directory, '--port', '4400')).text).toContain('1sight is at http://127.0.0.1:4400/')
     const unit = join(home, '.config/systemd/user/onesight.service')
     expect(await readFile(unit, 'utf8')).toContain(`ExecStart="${home}/.local/bin/onesight" "${directory}" --home --port 4400\n`)
     expect(await calls()).toContain('systemctl --user enable --quiet onesight\nsystemctl --user restart onesight\n')
@@ -102,12 +102,12 @@ describe('the container', () => {
   it('is installed for this machine and this user, updated as it was, and uninstalled', async () => {
     await having('docker')
     const { text } = await setup('install', '--method', 'docker', '--version', 'v1.0.0')
-    expect(text).toContain('onesight is at http://127.0.0.1:4310/')
+    expect(text).toContain('1sight is at http://127.0.0.1:4310/')
     const user = `${process.getuid!()}:${process.getgid!()}`
     expect(await calls()).toContain(`docker run -d --name onesight --init --restart unless-stopped --user ${user} -p 127.0.0.1:4310:4310 -v ~/designs:/designs ghcr.io/jgermade/onesight:v1.0.0 /designs --home --port 4310\n`)
 
     await writeFile(join(home, 'container'), 'ghcr.io/jgermade/onesight:v1.0.0\n')
-    expect((await setup('update', '--version', 'v1.1.0')).text).toContain('onesight is now v1.1.0. It was v1.0.0.')
+    expect((await setup('update', '--version', 'v1.1.0')).text).toContain('1sight is now v1.1.0. It was v1.0.0.')
     expect(await calls()).toMatch(/docker pull \S+:v1.1.0\n[^]*docker rm -f onesight\ndocker run .* -p 127.0.0.1:4400:4400 -v ~\/designs:\/designs .*:v1.1.0 \/designs --home --port 4400\n/)
     await setup('uninstall')
     expect(await calls()).toContain('docker rm -f onesight\ndocker rmi ghcr.io/jgermade/onesight:v1.0.0\n')
@@ -131,7 +131,7 @@ describe('the chart', () => {
     expect(await calls()).toContain(`${upgrade('1.0.0')} --set domain=design.example.com --set ingress.enabled=true --set ingress.className=nginx --set-string ingress.annotations.cert-manager\\.io/cluster-issuer=letsencrypt --set ingress.tlsSecret=onesight-tls\n`)
 
     await writeFile(join(home, 'chart'), '[{"name":"onesight","namespace":"design","status":"deployed","chart":"onesight-1.0.0","app_version":"v1.0.0"}]')
-    expect((await helm('update', '--version', 'v1.1.0')).text).toContain('onesight is now v1.1.0. It was v1.0.0.')
+    expect((await helm('update', '--version', 'v1.1.0')).text).toContain('1sight is now v1.1.0. It was v1.0.0.')
     expect(await calls()).toContain(`${upgrade('1.1.0')}\n`)
     await helm('uninstall')
     expect(await calls()).toContain('helm uninstall onesight --namespace design --wait\n')

@@ -27,7 +27,7 @@ afterEach(async () => {
 
 async function setUp(): Promise<void> {
   await page.goto(own.url)
-  await page.getByRole('heading', { name: 'Set up this onesight' }).waitFor()
+  await page.getByRole('heading', { name: 'Set up this 1sight' }).waitFor()
   await page.getByLabel('Setup code').fill(own.code!)
   await page.getByLabel('Your email').fill('ana@example.com')
   await page.getByLabel('Mail server').fill('127.0.0.1')
@@ -84,7 +84,7 @@ it('sets a server up, and shares a project with a person', async () => {
   await accounts.getByRole('button', { name: 'Delete the account', exact: true }).click()
   await expect.poll(() => accounts.getByRole('listitem').count()).toBe(1)
   await other.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await other.getByRole('heading', { name: 'Enter in onesight' }).waitFor()
+  await other.getByRole('heading', { name: 'Enter in 1sight' }).waitFor()
   await context.close()
 
   // Nobody is left without an administrator.

@@ -172,7 +172,7 @@
       },
     }
   })
-  $: document.title = self.value === undefined ? 'onesight' : `${self.value.name} · onesight`
+  $: document.title = self.value === undefined ? '1sight' : `${self.value.name} · 1sight`
   const failing = derived(() => new Set(diagnostics.value.map(({ file }) => file.split('/')[0])))
 
   /** The components that the user went through to reach this one, and what was selected there. */
@@ -1005,7 +1005,7 @@
         <svg class="logo" viewBox="0 0 28 28" role="img" aria-label="All the projects"><path d="M6 0H22A6 6 0 0 1 28 6V22A6 6 0 0 1 22 28H6A6 6 0 0 1 0 22V6A6 6 0 0 1 6 0Z" /><path class="one" d="M18.5 5H14.5L8 10.2V14.8L13 11.2V23H18.5Z" /></svg>
       </a>
       <span :else class="home-link">
-        <svg class="logo" viewBox="0 0 28 28" role="img" aria-label="onesight"><path d="M6 0H22A6 6 0 0 1 28 6V22A6 6 0 0 1 22 28H6A6 6 0 0 1 0 22V6A6 6 0 0 1 6 0Z" /><path class="one" d="M18.5 5H14.5L8 10.2V14.8L13 11.2V23H18.5Z" /></svg>
+        <svg class="logo" viewBox="0 0 28 28" role="img" aria-label="1sight"><path d="M6 0H22A6 6 0 0 1 28 6V22A6 6 0 0 1 22 28H6A6 6 0 0 1 0 22V6A6 6 0 0 1 6 0Z" /><path class="one" d="M18.5 5H14.5L8 10.2V14.8L13 11.2V23H18.5Z" /></svg>
       </span>
       <div :if="!self.value?.isBrand" class="joined modes" role="group" aria-label="Mode">
         <button type="button" :aria-pressed="mode.value === 'components'" title="The pieces of the design" @click="setMode('components')"><AppIcon name="component" />Components</button>
@@ -1017,7 +1017,7 @@
           <button type="button" @click="leaveTo(index)">{{ visited.component }}</button><span aria-hidden="true">›</span>
         </span>
         <span :if="mode.value === 'structure' && component.value" style="display: contents"><button type="button" @click="setMode('structure')">Map</button><span aria-hidden="true">›</span></span>
-        <h1>{{ mode.value === 'integration' ? 'Integration' : isMap.value ? 'Map' : component.value ?? self.value?.name ?? 'onesight' }}</h1>
+        <h1>{{ mode.value === 'integration' ? 'Integration' : isMap.value ? 'Map' : component.value ?? self.value?.name ?? '1sight' }}</h1>
       </nav>
       <button :if="viewNames.value.length > 0 && mode.value === 'structure'" type="button" class="opener" :aria-pressed="trying !== undefined" title="Go through the app, with the examples as its data" @click="trying ? trying = undefined : tryApp()"><AppIcon name="play" /><span>Try</span></button>
       <button :if="component.value" type="button" class="opener" :aria-pressed="isChecking" :title="fillers.value.length > 0 ? `${fillers.value.length} to fill in. Check it and the accessibility` : 'Check the accessibility'" @click="isChecking = !isChecking"><AppIcon name="check" /><span>Check</span><i :if="fillers.value.length > 0" class="tally" aria-hidden="true">{{ fillers.value.length }}</i></button>
@@ -1154,7 +1154,7 @@
     />
     <nav class="crumbs" aria-label="Selection">
       <button :each="row in ancestors.value" :key="row.id" type="button" :aria-current="row.id === selectedId.value" @click="select(row.id, selectedItems)">{{ row.name }}</button>
-      <span :if="ancestors.value.length === 0" class="note">{{ trying ? 'Use it as who visits it. No code runs, and nothing is saved.' : isMap.value ? 'Pull from the point of an event to the view that it takes to, or to an empty place for a new one.' : mode.value === 'integration' ? 'What is written here goes to onesight.json. The code of the views is yours: onesight begins it, and never changes it.' : 'Click an element to select it.' }}</span>
+      <span :if="ancestors.value.length === 0" class="note">{{ trying ? 'Use it as who visits it. No code runs, and nothing is saved.' : isMap.value ? 'Pull from the point of an event to the view that it takes to, or to an empty place for a new one.' : mode.value === 'integration' ? 'What is written here goes to onesight.json. The code of the views is yours: 1sight begins it, and never changes it.' : 'Click an element to select it.' }}</span>
       <span :if="hint" class="keys">{{ hint }}</span>
     </nav>
   </main>

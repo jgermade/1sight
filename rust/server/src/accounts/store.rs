@@ -147,7 +147,7 @@ impl Store {
         };
         let version = start().map_err(failed)?;
         if version > VERSION {
-            return Err(io::Error::other("The accounts are of a later version of onesight."));
+            return Err(io::Error::other("The accounts are of a later version of 1sight."));
         }
         Ok(Self(Mutex::new(connection)))
     }

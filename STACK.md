@@ -6,7 +6,8 @@ Project-specific rules. Generic rules live in [`AGENTS.md`](./AGENTS.md).
 
 A component-oriented design tool: a WYSIWYG editor and an MCP server over one
 generic HTML-based component format, exportable to several frameworks.
-The product name is pending; `onesight` is the repository name.
+The product and the repository are `1sight`. What has a name for other programs is still `onesight`: the command, the packages, the image, the chart,
+`onesight.json`, `.onesight/`, the variables and the marks in exported code. A crate, a service of Kubernetes or a variable cannot begin with a digit, and changing them would break what is installed.
 
 - Current plan: the latest directory in [`ROADMAP/`](./ROADMAP/).
 - Format specification: [`docs/format.md`](./docs/format.md).
@@ -67,8 +68,8 @@ what the program has inside. The chart is in `deploy/helm/onesight`; with Helm, 
 
 The workflow `Check` runs all of this in each pull request and in `main`, and `Release` runs it first. If the pixels of a framework differ, it keeps the images as `parity-differences`.
 
-`site/` is the landing page, made with onesight: its design is in `site/design`, and `onesight site/design --editor` opens it. `npm run site` exports it and builds it with Astro in
-`site/dist`. The workflow `Pages` publishes it from `main`, and again after a release, because until then the page says how to build the program. What onesight writes there is not in git;
+`site/` is the landing page, made with 1sight: its design is in `site/design`, and `onesight site/design --editor` opens it. `npm run site` exports it and builds it with Astro in
+`site/dist`. The workflow `Pages` publishes it from `main`, and again after a release, because until then the page says how to build the program. What 1sight writes there is not in git;
 `home.code.ts`, `[...path].astro` and `landing.ts` are of the page.
 
 Without `npm run build` the program compiles anyway, and says what it lacks when it is needed.
@@ -164,7 +165,7 @@ The export of Astro can be a whole web, with a page for each view and language:
   With `"endSlash": false` there is no slash at the end.
 - `pages` writes `[...path].astro` there if there is none: the head, with the title, the description and the same page in other languages, and the view. From then on it is of the user.
 - A page shows the default example of its view, with its texts in each language. What is not of the site is data of the user's code, in
-  `team/team.code.ts` in the exported directory. onesight never changes nor deletes that file, and writes at most its beginning when it is asked. Its types are next to it, in `team.types.ts`:
+  `team/team.code.ts` in the exported directory. 1sight never changes nor deletes that file, and writes at most its beginning when it is asked. Its types are next to it, in `team.types.ts`:
 
 ```ts
 import type { Load, Pages } from './person.types'
@@ -193,7 +194,7 @@ export const load: Load = async ({ params, language, address }) => ({ person: aw
   - What is in a `RichText` goes to the page as HTML. Clean it before if somebody else wrote it. The other texts are always text.
   - A page that is the same for everybody can still be made with the site, in a file of the user, such as `src/pages/en/about.astro`, with `export const prerender = true` and
     `await page('about', 'en', {}, Astro)`.
-  - `[...path].astro` changes with this setting only while it is as onesight wrote it. If not, the export says what it needs.
+  - `[...path].astro` changes with this setting only while it is as 1sight wrote it. If not, the export says what it needs.
 
 The export of Vue, React or Svelte can be a whole application, with addresses or without them:
 
@@ -263,7 +264,7 @@ only the site has values. The menus and the fields offer them.
 Values and components are renamed and deleted with the pencil and the bin next to them. A new name is written
 everywhere: the app, the styles of its site and, if it is of the brand, all of its apps. A value in
 use is deleted by choosing another one for its place; a component that others use is not deleted.
-Code that is not of onesight is not changed: the form lists the files of the package that have the
+Code that is not of 1sight is not changed: the form lists the files of the package that have the
 name. "Undo" takes back the whole change, in every app.
 
 Apps can share a brand: a directory with `brand.json` (`{ "name": "Acme" }`) and the same files
