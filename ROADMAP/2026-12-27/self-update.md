@@ -1,13 +1,13 @@
 # Update from the web, and confirming that it is you
 
-Phase 13. The decisions, and exactly where it is, are in `RECORD/2026-12-27.self-update`.
+Phase 12. The decisions, and exactly where it is, are in `RECORD/2026-12-27.self-update`.
 
 | Phase | Deliverable | Done when |
 |---|---|---|
-| 13a. Confirming (written, not tested) | Administrators confirm what matters with a passkey or a code by mail, as they choose | A session of somebody else cannot take the server |
-| 13b. Notice (written, not tested) | Administrators see that there is a new version, with the command or the button | Server shows it, and `updateCheck: false` turns it off |
-| 13c. Button (written, not tested) | `selfUpdate.enabled` in the chart: an updater checks who signed the chart and runs `helm upgrade` | An update, and one that fails and is undone, in a real k3s |
-| 13d. Tests, docs and pull request | Tests of the server and of the editor, STACK, README and the one of the chart | Every check of `STACK.md` passes |
+| 12a. Confirming (written, not tested) | Administrators confirm what matters with a passkey or a code by mail, as they choose | A session of somebody else cannot take the server |
+| 12b. Notice (written, not tested) | Administrators see that there is a new version, with the command or the button | Server shows it, and `updateCheck: false` turns it off |
+| 12c. Button (written, not tested) | `selfUpdate.enabled` in the chart: an updater checks who signed the chart and runs `helm upgrade` | An update, and one that fails and is undone, in a real k3s |
+| 12d. Tests, docs and pull request | Tests of the server and of the editor, STACK, README and the one of the chart | Every check of `STACK.md` passes |
 
 ```mermaid
 gantt

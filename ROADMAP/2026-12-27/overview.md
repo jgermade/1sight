@@ -47,6 +47,7 @@ The format is specified in [`docs/format.md`](../../docs/format.md).
 | 9. Rust and jq79 (done) | A second stack that took the place of the first one: see [`rust-and-jq79.md`](./rust-and-jq79.md) | The tests of the first stack pass on it, and Node and Vue are deleted |
 | 10. Entities (done) | Projects with brands and apps, and users: see [`entities.md`](./entities.md) | Two people work in different projects of one server |
 | 11. Views | Whole webs and applications, with a map of their views: see [`views.md`](./views.md) | The same project gives a web and an application |
+| 12. Updates | A server says that there is a new version and installs it, confirmed by an administrator: see [`self-update.md`](./self-update.md) | An install of Helm goes to the next release without a terminal |
 
 The MCP comes before the editor because it is cheaper and exercises the operations.
 
