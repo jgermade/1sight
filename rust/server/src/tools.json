@@ -645,7 +645,7 @@
   {
     "name": "read_content",
     "title": "Read texts of the site",
-    "description": "Read a file with texts of the site, in one language. list_components names the files.",
+    "description": "Read a file with texts of the site, in one language, and which components of the project can show its parts. list_components names the files.",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -1,7 +1,7 @@
 import type { ElementNode, Operation } from '@onesight/core'
 import { type Members, type Place, type Source, broughtTo, everyKnown, keyOf, kindOfType, membersOf, newSource, scopeAt, singular, sourcesFor } from './data.js'
 import { countUses, freeName } from './flow.js'
-import { type Fitting, type Fittings, drawFit, fittingsAt, isItem } from './fitting.js'
+import { type Fitting, type Fittings, drawFit, fittingsAt } from './fitting.js'
 import { eventsOf, type PaletteItem } from './palette.js'
 
 /* Data that goes in already drawn: a title is a heading, a list is repeated, and a part of the texts has all that it says. */
@@ -106,7 +106,7 @@ function drawWith(fitting: Fitting, path: string, type: string, value: unknown, 
     const rest = restOf(path, type, value, drawing)
     return rest.length === 0 ? drawOne(path) : around('div', '', [drawOne(path), ...rest])
   }
-  const isLine = isItem(place.source, fitting.component)
+  const isLine = fitting.isItem
   const items = drawItems(path, type, value, drawing, (variable, first, inside) => (isLine ? drawOne(variable) : around('li', '', [drawOne(variable), ...restOf(variable, type.slice(0, -2), first, inside)])))
   return isInList ? items : around('ul', '', [items])
 }

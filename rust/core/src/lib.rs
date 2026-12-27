@@ -9,6 +9,7 @@ pub mod css;
 pub mod diagnostics;
 mod entities;
 pub mod expression;
+pub mod fitting;
 pub mod json;
 pub mod model;
 pub mod operations;

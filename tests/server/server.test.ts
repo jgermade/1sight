@@ -184,6 +184,55 @@ describe('screenshot', () => {
     expect(await shot('opacity 3s') === await shot('none')).toBe(true)
   })
 
+  it('says which components can show the texts of the site', async () => {
+    await writeFile(join(directory, 'onesight.json'), JSON.stringify({ content: { path: 'texts/{language}', languages: ['es', 'en'] } }))
+    const texts = async (language: string, lead: string): Promise<void> => {
+      await mkdir(join(directory, 'texts', language), { recursive: true })
+      await writeFile(join(directory, 'texts', language, 'a.yml'), `intro:\n  title: Uno\n  lead: Dos\n  button: Tres\nmore:\n  title: Uno\n${lead}facts:\n- title: Uno\n  lead: Dos\nplain: Uno\n`)
+    }
+    await texts('es', '  lead: Dos\n')
+    await texts('en', '  lead: Two\n')
+    const create = (component: string, element: string): Promise<{ failed: boolean }> => call('apply_ops', { component, ops: [
+      { op: 'create', html: `<${element}><b>x</b><i>x</i></${element}>` },
+      { op: 'addProp', name: 'title', type: 'string', fixture: 'One' },
+      { op: 'addProp', name: 'lead', type: 'string', fixture: 'Two' },
+      { op: 'addProp', name: 'headingId', type: 'string', fixture: 'three' },
+      { op: 'setText', node: [0, 0], text: '{title}' },
+      { op: 'setText', node: [0, 1], text: '{lead}' },
+    ] })
+    expect((await create('a-head', 'header')).failed).toBe(false)
+    expect(await call('apply_ops', { component: 'a-fact', ops: [
+      { op: 'create', html: '<article><b>x</b><i>x</i></article>' },
+      { op: 'addProp', name: 'title', type: 'string', fixture: 'One' },
+      { op: 'addProp', name: 'lead', type: 'string', fixture: 'Two' },
+      { op: 'setText', node: [0, 0], text: '{title}' },
+      { op: 'setText', node: [0, 1], text: '{lead}' },
+    ] })).toMatchObject({ failed: false })
+    const offered = async (): Promise<string[]> => {
+      const { text } = await call('read_content', { file: 'a.yml', language: 'es' })
+      expect(text).toContain('plain: Uno')
+      return text.split('"a.yml#key" } ---\n')[1]?.split('\n') ?? []
+    }
+    const more = ['more: <a-fact title="{more.title}" lead="{more.lead}"></a-fact>', 'more: <a-head title="{more.title}" lead="{more.lead}"></a-head> (needs its own headingId)']
+    const facts = 'facts, each one: <a-fact title="{item.title}" lead="{item.lead}"></a-fact>'
+    // What would lose the button is not offered, until the project does it.
+    expect(await offered()).toEqual([...more, facts])
+    expect(await call('apply_ops', { component: 'a-page', ops: [
+      { op: 'create', html: '<div></div>' },
+      { op: 'setType', name: 'Intro', members: { title: 'string', lead: 'string' } },
+      { op: 'addProp', name: 'hero', type: 'Intro', fixture: { title: 'One', lead: 'Two' } },
+      { op: 'insert', parent: [0], index: 0, html: '<a-head title="{hero.title}" lead="{hero.lead}" headingId="x"></a-head>' },
+    ] })).toMatchObject({ failed: false })
+    const [first, ...others] = await offered()
+    expect(first).toMatch(/^intro: <a-head .* \(already used so; needs its own headingId; does not show button\)$/)
+    expect(others).toContain(facts)
+    // A text with markup would be seen as it is written, and one that a language lacks would be nothing.
+    for (const lead of ['  lead: <b>Two</b>\n', '']) {
+      await texts('en', lead)
+      expect((await offered()).filter((line) => line.startsWith('more'))).toEqual([])
+    }
+  })
+
   it('reads, shows and changes the texts of the site', async () => {
     expect((await call('read_content', { file: 'a.yml', language: 'es' })).text).toContain('no "content" in onesight.json')
     await writeFile(join(directory, 'onesight.json'), JSON.stringify({ content: { path: 'texts/{language}', languages: ['es', 'en'] } }))
