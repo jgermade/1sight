@@ -3,6 +3,8 @@
   import type { MailServer } from './api'
 
   const AppIcon = await import('./AppIcon.html')
+  const PickOne = await import('./PickOne.html')
+  const VersionPanel = await import('./VersionPanel.html')
   const MailFields = await import('./MailFields.html')
   const { ask, mailIn } = await import('./api')
   const CloseButton = await import('./CloseButton.html')
@@ -14,6 +16,11 @@
   let isMailSaved = false
   let github: { name: string; url: string } | null | undefined
   let isUnplugging = false
+  type Confirm = 'both' | 'passkey' | 'email'
+  const CONFIRMS: readonly { value: Confirm; label: string }[] = [
+    { value: 'both', label: 'A passkey or a code by mail' }, { value: 'passkey', label: 'Only a passkey' }, { value: 'email', label: 'Only a code by mail' },
+  ]
+  let confirm: Confirm = 'both'
   /** The account that is about to be deleted. */
   let leaving: string | undefined
 
@@ -33,10 +40,11 @@
     }
   }
   const load = async (): Promise<void> => {
-    const found = await ask<{ accounts: Account[]; mail: typeof mail; github: typeof github }>('api/accounts')
+    const found = await ask<{ accounts: Account[]; mail: typeof mail; github: typeof github; confirm: Confirm }>('api/accounts')
     accounts = found.accounts
     mail ??= found.mail
     github = found.github
+    confirm = found.confirm
   }
   const setAdmin = async (email: string, isAdmin: boolean, input: HTMLInputElement): Promise<void> => {
     await attempt(() => ask('api/accounts', { email, isAdmin }))
@@ -46,6 +54,12 @@
     leaving = undefined
     await ask('api/accounts/remove', { email })
   })
+  const setConfirm = async (picked: Confirm): Promise<void> => {
+    const before = confirm
+    confirm = picked
+    await attempt(() => ask('api/accounts/confirm', { confirm: picked }))
+    if (problem) confirm = before
+  }
   const saveMail = async (event: Event): Promise<void> => {
     isMailSaved = false
     await attempt(() => ask('api/accounts/mail', mailIn(event.target as HTMLFormElement)))
@@ -79,6 +93,8 @@
     <CloseButton />
   </header>
   <p :if="problem" class="alert" role="alert">{{ problem }}</p>
+  <VersionPanel />
+  <h3>Accounts</h3>
   <p class="hint">The owners of a project add its people, and with that they have an account. Administrators create the projects and can enter in all of them.</p>
   <ul aria-label="Accounts">
     <li :each="account in accounts" :key="account.email" class="person">
@@ -88,6 +104,9 @@
       <span :else class="tools"><button type="button" :aria-label="`Delete the account ${account.email}`" title="Delete" :disabled="isBusy" @click="leaving = account.email"><AppIcon name="trash" /></button></span>
     </li>
   </ul>
+  <h3>Confirming</h3>
+  <p class="hint">Administrators confirm that it is them to update 1sight, to make another administrator, to change the mail, and to add or delete their passkeys.</p>
+  <PickOne label="How administrators confirm" :options="CONFIRMS" :now="confirm" :isDisabled="isBusy" @pick="setConfirm($event.detail)" />
   <h3>Mail</h3>
   <p class="hint">It sends the codes. When you save it, it sends you a mail to try it.</p>
   <form :if="mail !== undefined" class="form" aria-label="Mail" @submit.prevent="saveMail">

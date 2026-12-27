@@ -17,11 +17,15 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 use url::Url;
 use uuid::Uuid;
-use webauthn_rs::prelude::{DiscoverableAuthentication, DiscoverableKey, Passkey, PasskeyRegistration, PublicKeyCredential, RegisterPublicKeyCredential};
+use webauthn_rs::prelude::{
+    AuthenticationResult, DiscoverableAuthentication, DiscoverableKey, Passkey, PasskeyRegistration, PublicKeyCredential, RegisterPublicKeyCredential,
+};
 use webauthn_rs::{Webauthn, WebauthnBuilder};
 
 use crate::local::{Answer, Problem, Request, not_found, read_json, refused, send_json};
+use crate::updates::{Updates, VERSION, backup::open_store};
 
+mod confirm;
 pub mod github;
 pub mod mail;
 pub mod store;
@@ -82,6 +86,8 @@ pub struct Accounts {
     is_https: bool,
     webauthn: Webauthn,
     ceremonies: Mutex<HashMap<String, (i64, Ceremony)>>,
+    asked: Mutex<HashMap<String, confirm::Asked>>,
+    pub updates: Updates,
     setup: Mutex<Option<Setup>>,
     limits: Limits,
     making: Mutex<Option<github::Making>>,
@@ -93,7 +99,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs().try_into().unwrap_or(i64::MAX)
 }
 
@@ -206,6 +212,11 @@ struct IdBody {
 }
 
 #[derive(Deserialize)]
+struct VersionBody {
+    version: String,
+}
+
+#[derive(Deserialize)]
 struct TokenBody {
     name: String,
     project: String,
@@ -232,10 +243,10 @@ fn denied() -> Problem {
 impl Accounts {
     /// `url` is the address of the server for the people. Also gives the code to make the first administrator, if there is none.
     pub fn open(file: &Path, url: &Url) -> io::Result<(Self, Option<String>)> {
-        Self::with(Store::open(file)?, url)
+        Self::with(open_store(file)?, url, Updates::new(file.into()))
     }
 
-    fn with(store: Store, url: &Url) -> io::Result<(Self, Option<String>)> {
+    fn with(store: Store, url: &Url, updates: Updates) -> io::Result<(Self, Option<String>)> {
         let wrong = |error: webauthn_rs::prelude::WebauthnError| io::Error::other(format!("Passkeys do not work with that address: {error}"));
         let host = url.host_str().unwrap_or_default();
         let webauthn = WebauthnBuilder::new(host, url).and_then(|builder| builder.rp_name("1sight").build()).map_err(wrong)?;
@@ -247,6 +258,8 @@ impl Accounts {
             is_https: url.scheme() == "https",
             webauthn,
             ceremonies: Mutex::default(),
+            asked: Mutex::default(),
+            updates,
             setup: Mutex::new(setup),
             limits: Limits::default(),
             making: Mutex::default(),
@@ -448,14 +461,20 @@ impl Accounts {
         let (handle, key) = self.webauthn.identify_discoverable_authentication(&credential).map_err(|_| wrong())?;
         let saved = self.store.passkey(&BASE64_URL_SAFE_NO_PAD.encode(key))?.ok_or_else(wrong)?;
         let account = self.store.account(&saved.email)?.filter(|account| account.handle == handle.to_string()).ok_or_else(wrong)?;
-        let mut passkey: Passkey = serde_json::from_str(&saved.passkey).map_err(io::Error::from)?;
+        let passkey: Passkey = serde_json::from_str(&saved.passkey).map_err(io::Error::from)?;
         // The other one needs what the library only gives behind a feature for what is dangerous.
         #[allow(deprecated)]
         let result = self.webauthn.finish_discoverable_authentication(&credential, state, &[DiscoverableKey::from(&passkey)]);
-        let result = result.map_err(|_| wrong())?;
-        passkey.update_credential(&result);
-        self.store.use_passkey(saved.id, &serde_json::to_string(&passkey).map_err(io::Error::from)?, now())?;
+        self.save_use(&result.map_err(|_| wrong())?)?;
         self.enter(&account.email)
+    }
+
+    /// With its new counter.
+    fn save_use(&self, result: &AuthenticationResult) -> io::Result<()> {
+        let Some(saved) = self.store.passkey(&BASE64_URL_SAFE_NO_PAD.encode(result.cred_id()))? else { return Ok(()) };
+        let mut passkey: Passkey = serde_json::from_str(&saved.passkey)?;
+        passkey.update_credential(result);
+        self.store.use_passkey(saved.id, &serde_json::to_string(&passkey)?, now())
     }
 
     fn leave(&self, request: &Request) -> Answer {
@@ -470,11 +489,17 @@ impl Accounts {
     pub fn answer(&self, request: &Request, who: &Who, projects: impl FnOnce() -> io::Result<Vec<String>>) -> Option<Answer> {
         let is_post = request.method == Method::POST;
         Some(match request.path() {
+            "/api/account/passkeys/start" if is_post && who.is_admin => {
+                self.confirmed(request, who, "Add a passkey to your account", true, || self.start_register(request, who))
+            }
             "/api/account/passkeys/start" if is_post => self.start_register(request, who),
             "/api/account/passkeys" if is_post => self.register(request, who),
-            "/api/account/passkeys/remove" if is_post => {
-                read_json(request).and_then(|IdBody { id }| Ok(self.store.remove_passkey(&who.email, id)?)).and_then(|()| send_json(200, &json!({})))
+            "/api/account/passkeys/remove" if is_post && who.is_admin => {
+                self.confirmed(request, who, "Delete a passkey of your account", false, || self.remove_passkey(request, who))
             }
+            "/api/account/passkeys/remove" if is_post => self.remove_passkey(request, who),
+            "/api/account/confirm/start" if is_post => self.start_confirming(request),
+            "/api/account/confirm" if is_post => self.finish_confirming(request),
             "/api/account/tokens" if is_post => self.add_token(request, who),
             "/api/account/tokens/remove" if is_post => {
                 read_json(request).and_then(|IdBody { id }| Ok(self.store.remove_token(&who.email, id)?)).and_then(|()| send_json(200, &json!({})))
@@ -492,10 +517,13 @@ impl Accounts {
                     return Some(Err(denied()));
                 }
                 match path {
-                    "/api/accounts" if is_post => self.set_admin(request),
+                    "/api/accounts" if is_post => self.set_admin(request, who),
                     "/api/accounts" => self.show_accounts(),
                     "/api/accounts/remove" if is_post => self.remove_account(request),
                     "/api/accounts/mail" if is_post => self.set_mail(request, who),
+                    "/api/accounts/confirm" if is_post => self.set_confirm(request, who),
+                    "/api/accounts/version" => self.show_version(request),
+                    "/api/accounts/version/install" if is_post => self.install(request, who),
                     "/api/accounts/github" if is_post => self.make_app(request, who),
                     "/api/accounts/github/made" => self.take_app(request, who),
                     "/api/accounts/github/remove" if is_post => self.forget_app(request),
@@ -504,6 +532,12 @@ impl Accounts {
             }
             _ => return None,
         })
+    }
+
+    fn remove_passkey(&self, request: &Request, who: &Who) -> Answer {
+        let IdBody { id } = read_json(request)?;
+        self.store.remove_passkey(&who.email, id)?;
+        send_json(200, &json!({}))
     }
 
     fn start_register(&self, request: &Request, who: &Who) -> Answer {
@@ -583,6 +617,31 @@ impl Accounts {
         mail.send(email, "A project of 1sight for you", text)
     }
 
+    /// The version that is here and the one that is out. With `check`, it asks for it now.
+    fn show_version(&self, request: &Request) -> Answer {
+        let problem = if request.query("check").is_some() { self.updates.check().err() } else { None };
+        let newer = self.updates.newer();
+        // While an update goes on, the cluster can take some seconds to answer.
+        let (progress, unknown) = self.updates.progress().map_or_else(|error| (None, Some(error)), |progress| (progress, None));
+        let answer = json!({
+            "version": VERSION, "newer": newer, "notes": newer.as_deref().map(Updates::notes), "isChecked": Updates::is_checked(), "canInstall": self.updates.can_install(),
+            "command": Updates::command(), "progress": progress, "problem": problem.or(unknown),
+        });
+        send_json(200, &answer)
+    }
+
+    fn install(&self, request: &Request, who: &Who) -> Answer {
+        let VersionBody { version } = read_json(request)?;
+        if self.updates.newer().as_ref() != Some(&version) {
+            return Err(refused(422, "That is not the version that is out. Check it again."));
+        }
+        self.confirmed(request, who, &format!("Update 1sight to {version}"), false, || {
+            self.updates.request(&self.store, &version).map_err(|error| refused(422, &error))?;
+            println!("{} updates 1sight to {version}.", who.email);
+            send_json(200, &json!({}))
+        })
+    }
+
     fn show_accounts(&self) -> Answer {
         let mut accounts = Vec::new();
         for account in self.store.accounts()? {
@@ -593,14 +652,17 @@ impl Accounts {
         if let Value::Object(mail) = &mut mail {
             mail.remove("password");
         }
-        send_json(200, &json!({ "accounts": accounts, "mail": mail, "github": self.github_app()? }))
+        send_json(200, &json!({ "accounts": accounts, "mail": mail, "github": self.github_app()?, "confirm": self.confirm_setting()? }))
     }
 
-    fn set_admin(&self, request: &Request) -> Answer {
+    fn set_admin(&self, request: &Request, who: &Who) -> Answer {
         let AdminBody { email, is_admin } = read_json(request)?;
         let email = email_of(&email)?;
-        self.store.add_account(&email, false, &Uuid::new_v4().to_string(), now())?;
-        if self.store.set_admin(&email, is_admin)? { send_json(200, &json!({})) } else { Err(refused(422, LAST_ADMIN)) }
+        let set = || {
+            self.store.add_account(&email, false, &Uuid::new_v4().to_string(), now())?;
+            if self.store.set_admin(&email, is_admin)? { send_json(200, &json!({})) } else { Err(refused(422, LAST_ADMIN)) }
+        };
+        if is_admin { self.confirmed(request, who, &format!("Make {email} an administrator"), false, set) } else { set() }
     }
 
     fn remove_account(&self, request: &Request) -> Answer {
@@ -616,10 +678,16 @@ impl Accounts {
         {
             mail.password = old.password;
         }
-        let text = format!("The mail of 1sight, at {}, comes from here now.\n", self.address);
-        mail.send(&who.email, "The mail of 1sight works", text).map_err(|error| refused(422, &error))?;
-        self.store.set_setting(MAIL, &serde_json::to_string(&mail).map_err(io::Error::from)?)?;
-        send_json(200, &json!({}))
+        // It goes in a mail.
+        if mail.host.is_empty() || !mail.host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':')) {
+            return Err(refused(400, "That is not the name of a mail server."));
+        }
+        self.confirmed(request, who, &format!("Send the mail of 1sight with {}", mail.host), false, || {
+            let text = format!("The mail of 1sight, at {}, comes from here now.\n", self.address);
+            mail.send(&who.email, "The mail of 1sight works", text).map_err(|error| refused(422, &error))?;
+            self.store.set_setting(MAIL, &serde_json::to_string(&mail).map_err(io::Error::from)?)?;
+            send_json(200, &json!({}))
+        })
     }
 }
 

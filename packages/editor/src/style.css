@@ -798,6 +798,9 @@ a.home-link:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
 .window h2 { font-size: 18px; }
 .window h3 { margin: 24px 0 4px; font-size: 14px; }
 .window .hint { margin: 0 0 10px; }
+.window .wanted { margin: 0 0 16px; font-weight: 600; overflow-wrap: anywhere; }
+.window [aria-label='Version'] h3 { margin-top: 0; }
+.badge { padding: 0 7px; border-radius: 99px; background: var(--accent); color: #fff; font-size: 11px; }
 .window .row { display: flex; gap: 8px; align-items: end; }
 .window .row > label { flex: 1; min-width: 0; }
 .window .row > .narrow { flex: 0 0 130px; }

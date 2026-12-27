@@ -103,6 +103,18 @@ fn failed(error: rusqlite::Error) -> io::Error {
     io::Error::other(format!("The accounts could not be read or saved: {error}"))
 }
 
+fn make_private(file: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(file)?;
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600))?;
+    }
+    #[cfg(not(unix))]
+    let _ = file;
+    Ok(())
+}
+
 fn account(row: &Row<'_>) -> rusqlite::Result<Account> {
     Ok(Account { email: row.get(0)?, is_admin: row.get(1)?, handle: row.get(2)? })
 }
@@ -122,13 +134,14 @@ const TOKEN: &str = "SELECT id, email, project, name, created, used FROM tokens"
 impl Store {
     /// Only its user can read the file: it has the password of the mail server.
     pub fn open(file: &Path) -> Result<Self> {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-            std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(file)?;
-            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600))?;
-        }
+        make_private(file)?;
         Self::prepare(Connection::open(file).map_err(failed)?)
+    }
+
+    /// All of it as it is now, in a file that is not there.
+    pub fn copy_to(&self, file: &Path) -> Result<()> {
+        make_private(file)?;
+        self.change("VACUUM INTO ?1", [file.to_string_lossy()]).map(drop)
     }
 
     pub fn in_memory() -> Result<Self> {
@@ -148,7 +161,7 @@ impl Store {
         };
         let version = start().map_err(failed)?;
         if version > VERSION {
-            return Err(io::Error::other("The accounts are of a later version of 1sight."));
+            return Err(io::Error::new(io::ErrorKind::Unsupported, "The accounts are of a later version of 1sight."));
         }
         Ok(Self(Mutex::new(connection)))
     }

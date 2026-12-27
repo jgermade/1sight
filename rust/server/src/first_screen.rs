@@ -13,7 +13,7 @@ use tokio::net::TcpListener;
 use url::Url;
 
 use crate::accounts::github::{Asked, Assistants};
-use crate::accounts::store::Role;
+use crate::accounts::store::{Role, Store};
 use crate::accounts::{Accounts, Who};
 use crate::entries::{DEPTH, Entry, find_entries};
 use crate::files::{load_project, write};
@@ -61,6 +61,15 @@ pub async fn start_home(folder: &Path, listener: TcpListener, options: Options) 
 
 /// Where the accounts are, in the directory of the designs.
 const ACCOUNTS: &str = ".onesight/accounts.db";
+
+/// For who cannot confirm that it is them. The server can be running.
+pub fn rest_from_confirming(folder: &Path) -> io::Result<()> {
+    let file = folder.join(ACCOUNTS);
+    if !file.is_file() {
+        return Err(io::Error::other(format!("\"{}\" has no accounts.", folder.display())));
+    }
+    Accounts::rest_from_confirming(&Store::open(&file)?)
+}
 
 /// The same for people with accounts, at the address that they use. Also gives the code to make the first administrator, if there is none.
 pub async fn start_server(folder: &Path, listener: TcpListener, url: Url, options: Options) -> io::Result<(Running, Option<String>)> {
@@ -215,7 +224,8 @@ impl FirstScreen {
                 let projects: Vec<_> = found.projects.into_iter().filter(|project| can(who, &project.path, Role::Editor)).collect();
                 let projects =
                     projects.iter().map(|project| json!({ "path": project.path, "name": project.name, "role": who.and_then(|who| who.role(&project.path)) }));
-                let account = who.map(|who| json!({ "email": who.email, "isAdmin": who.is_admin }));
+                let newer = self.accounts.as_ref().filter(|_| who.is_some_and(|who| who.is_admin)).and_then(|accounts| accounts.updates.newer());
+                let account = who.map(|who| json!({ "email": who.email, "isAdmin": who.is_admin, "newer": newer }));
                 send_json(200, &json!({ "name": name, "account": account, "projects": projects.collect::<Vec<_>>(), "entries": entries }))
             }
             "/api/home/design" => {
