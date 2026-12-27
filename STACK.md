@@ -6,7 +6,7 @@ Project-specific rules. Generic rules live in [`AGENTS.md`](./AGENTS.md).
 
 A component-oriented design tool: a WYSIWYG editor and an MCP server over one
 generic HTML-based component format, exportable to several frameworks.
-The product and the repository are `1sight`. What has a name for other programs is still `onesight`: the command, the packages, the image, the chart,
+The product and the repository are `1sight`. What has a name for other programs is still `onesight`: the command (`1sight` in npm), the crates, the image, the chart,
 `onesight.json`, `.onesight/`, the variables and the marks in exported code. A crate, a service of Kubernetes or a variable cannot begin with a digit, and changing them would break what is installed.
 
 - Current plan: the latest directory in [`ROADMAP/`](./ROADMAP/).
@@ -61,7 +61,7 @@ cargo test
 `setup.sh` installs a release, as a program, in Docker or in Kubernetes, and `tests/setup.test.ts` runs it with false commands. The workflow
 `Release` makes one: it is started by hand on `main`, raises the version of `rust/Cargo.toml`, and publishes the programs, the
 image, the chart and `setup.sh`. `docker build .` makes the image from the code.
-The version in the code is the one of the last release. `npm/` has the packages for `npx onesight`: `npm/pack.mjs` makes them from the archives of a
+The version in the code is the one of the last release. `npm/` has the packages for `npx 1sight`: `npm/pack.mjs` makes them from the archives of a
 release, and `tests/npm.test.ts` tries them. They are published if the variable `PUBLISH_NPM` of the repository is `true`. `node rust/notices.mjs` collects the licenses of
 what the program has inside. The chart is in `deploy/helm/onesight`; with Helm, check it with
 `helm lint --strict deploy/helm/onesight -f deploy/helm/onesight/ci/full-values.yaml`, and with `minimal-values.yaml`.
@@ -73,8 +73,8 @@ The workflow `Check` runs all of this in each pull request and in `main`, and `R
 `home.code.ts`, `[...path].astro` and `landing.ts` are of the page.
 
 `onesight create` (`rust/server/src/create.rs`) starts a project, or adds a design to one that is there. What it writes is in `rust/server/starter`. Without a terminal it asks nothing.
-The versions that it asks for are the ones of `package.json`, and a test compares them. `onesight` alone opens the only design under the directory. `npm/1sight` is `onesight` with the name of the tool,
-for `npx 1sight create`. The first version of a new package has to be published by a person: until then the job `npm-publish` fails after publishing the others.
+The versions that it asks for are the ones of `package.json`, and a test compares them. `onesight` alone opens the only design under the directory. In npm the package to install is `1sight`, with its command:
+it depends on `onesight`, which has the launcher and one package for each system. The first version of a new package has to be published by a person: until then the job `npm-publish` fails after publishing the others.
 
 Without `npm run build` the program compiles anyway, and says what it lacks when it is needed.
 `rust/export/tests/expected` has the code that the exporters must write. After a change on purpose,

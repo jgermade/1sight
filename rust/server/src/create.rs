@@ -55,7 +55,7 @@ pub const PACKAGES: [(&str, &str); 13] = [
     ("svelte", "^5.63.0"),
     ("@sveltejs/vite-plugin-svelte", "^7.4.0"),
     ("jq79", "^0.9.2"),
-    ("onesight", concat!("^", env!("CARGO_PKG_VERSION"))),
+    ("1sight", concat!("^", env!("CARGO_PKG_VERSION"))),
 ];
 
 fn targets_of(kind: Kind) -> Vec<Target> {
@@ -364,13 +364,13 @@ impl Plan {
     fn project_files(&self, design: &str, code: &str) -> Vec<(String, String)> {
         let is_site = self.kind != Kind::Components;
         let runner = if self.target == Target::Astro { "astro" } else { "vite" };
-        let mut scripts = json!({ "design": format!("onesight {design} --editor") });
+        let mut scripts = json!({ "design": format!("1sight {design} --editor") });
         if is_site {
             scripts["dev"] = format!("{runner} dev").into();
-            scripts["build"] = format!("onesight {design} --export && {runner} build").into();
+            scripts["build"] = format!("1sight {design} --export && {runner} build").into();
             scripts["preview"] = format!("{runner} preview").into();
         } else {
-            scripts["build"] = format!("onesight {design} --export").into();
+            scripts["build"] = format!("1sight {design} --export").into();
         }
         let (used, tools): (&[&str], &[&str]) = match self.target {
             Target::Astro => (&["astro"], &[]),
@@ -380,7 +380,7 @@ impl Plan {
             Target::Jq79 => (&["jq79"], &[]),
         };
         let mut tools: Vec<&str> = if is_site { tools.to_vec() } else { tools.iter().copied().filter(|name| name.starts_with("@types/")).collect() };
-        tools.push("onesight");
+        tools.push("1sight");
         if runner == "vite" && is_site {
             tools.push("vite");
         }
@@ -472,8 +472,8 @@ impl Plan {
     fn connection(&self, design: &str, is_wanted: bool) -> Result<Vec<(String, String)>, CreateError> {
         let Some(package) = self.package.as_ref().filter(|_| is_wanted) else { return Ok(Vec::new()) };
         let mut files = Vec::new();
-        let script = format!("onesight {design} --editor").into();
-        let changed = with_entries(package, &[("scripts", "design", script), ("devDependencies", "onesight", version_of("onesight").into())]);
+        let script = format!("1sight {design} --editor").into();
+        let changed = with_entries(package, &[("scripts", "design", script), ("devDependencies", "1sight", version_of("1sight").into())]);
         files.extend(changed.map(|text| ("package.json".to_owned(), text)));
         let servers = read_optional(&self.directory.join(".mcp.json"))?.unwrap_or_else(|| "{}\n".into());
         files.extend(with_entries(&servers, &[("mcpServers", "onesight", server(design))]).map(|text| (".mcp.json".to_owned(), text)));
@@ -490,7 +490,7 @@ fn version_of(name: &str) -> &'static str {
 }
 
 fn server(design: &str) -> Value {
-    json!({ "command": "npx", "args": ["onesight", design] })
+    json!({ "command": "npx", "args": ["1sight", design] })
 }
 
 /// Some JSON with more members in its objects, with the indentation that it has. What it already has stays. Nothing if it cannot be read.

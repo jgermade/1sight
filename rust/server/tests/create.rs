@@ -101,10 +101,10 @@ fn adds_a_design_to_a_project_that_is_there() {
     let changed: Value = serde_json::from_str(&place.read("package.json")).unwrap();
     // A script with that name is of the project.
     assert_eq!(changed["scripts"], json!({ "design": "mine" }));
-    assert!(changed["devDependencies"]["onesight"].is_string());
+    assert!(changed["devDependencies"]["1sight"].is_string());
     assert!(place.read("package.json").starts_with("{\n    \"name\"") && !place.read("package.json").ends_with('\n'));
     let servers: Value = serde_json::from_str(&place.read(".mcp.json")).unwrap();
-    assert_eq!((&servers["mcpServers"]["other"]["command"], &servers["mcpServers"]["onesight"]["args"][1]), (&json!("x"), &json!("design")));
+    assert_eq!((&servers["mcpServers"]["other"]["command"], &servers["mcpServers"]["onesight"]["args"]), (&json!("x"), &json!(["1sight", "design"])));
     assert_eq!(place.read("src/design/logo.ts"), "mine");
     assert!(place.0.join("src/onesight/feature-card/feature-card.vue").exists() && !place.0.join("index.html").exists());
 

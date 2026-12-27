@@ -24,11 +24,11 @@ for (const [system, { target, only }] of Object.entries(SYSTEMS)) {
   if (!archive) throw new Error(`There is no archive for ${target}.`)
   execFileSync('tar', ['-xzf', resolve(archives, archive), '-C', directory])
   write(directory, { name: `@onesight/${system}`, version, description: `The program of 1sight for ${system}.`, license, repository, homepage, files: ['*'], ...only })
-  writeFileSync(join(directory, 'README.md'), `The program of [1sight](https://www.npmjs.com/package/onesight) for ${system}. Install \`onesight\`, not this.\n`)
+  writeFileSync(join(directory, 'README.md'), `The program of [1sight](https://www.npmjs.com/package/1sight) for ${system}. Install \`1sight\`, not this.\n`)
 }
 const PACKAGES = {
   onesight: { optionalDependencies: Object.fromEntries(Object.keys(SYSTEMS).map((system) => [`@onesight/${system}`, version])) },
-  // The same with the name of the tool, for `npx 1sight create`.
+  // The one that a project installs.
   '1sight': { dependencies: { onesight: version } },
 }
 for (const [name, more] of Object.entries(PACKAGES)) {

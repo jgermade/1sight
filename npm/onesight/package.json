@@ -1,7 +1,7 @@
 {
   "name": "onesight",
   "version": "0.0.0",
-  "description": "A visual editor for the components and pages of your sites, over files that are yours, and an MCP server for them.",
+  "description": "The program of 1sight. Install 1sight, which has this one inside.",
   "license": "(MIT OR Apache-2.0)",
   "type": "module",
   "bin": {

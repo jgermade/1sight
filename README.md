@@ -5,7 +5,7 @@
 A visual editor for the components and pages of your sites, over files that are yours. It is also an MCP server, so an
 assistant such as Claude can design with you in the same files.
 
-The command, the packages and the files have its name in letters: `onesight`.
+In npm it is `1sight`. The program, its image and its files have the name in letters: `onesight`.
 
 - You draw with components: their HTML, their styles, their properties and their examples, in a [small format](docs/format.md).
 - A **project** has brands and apps. A **brand** has the colors, fonts, logos and components that its apps share.
@@ -53,8 +53,8 @@ Leave the `127.0.0.1`: there are no accounts like this, so who reaches the port 
 In a JavaScript project, as one more dependency, with the same version for everybody:
 
 ```sh
-npm install --save-dev onesight
-npx onesight src/design --editor
+npm install --save-dev 1sight
+npx 1sight src/design --editor
 ```
 
 ## Use

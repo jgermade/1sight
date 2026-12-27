@@ -254,9 +254,9 @@ jobs:
             --title "1sight ${TAG}" \
             --generate-notes
 
-  # `npx onesight`: a package that chooses, and one for each system with the program. It is off until the variable
+  # `npx 1sight`: the package that is installed, the one that chooses (`onesight`), and one for each system with the program. It is off until the variable
   # PUBLISH_NPM of the repository is "true". The first time it needs the secret NPM_TOKEN; later, only that this
-  # workflow is the trusted publisher of the four packages.
+  # workflow is the trusted publisher of the five packages.
   npm-publish:
     if: needs.prepare.outputs.should_publish == 'true' && vars.PUBLISH_NPM == 'true'
     needs: [prepare, build, publish]
@@ -286,7 +286,7 @@ jobs:
         run: |
           set -euo pipefail
           node npm/pack.mjs "${TAG#v}" artifacts packages-npm
-          # The one that chooses is the last: when it is there, the others are too. Running it again goes on where it was.
+          # The one that is installed is the last: when it is there, the others are too. Running it again goes on where it was.
           for name in linux-x64 linux-arm64 darwin-arm64 onesight 1sight; do
             package="$(node -p "require('./packages-npm/${name}/package.json').name")"
             if npm view "${package}@${TAG#v}" version >/dev/null 2>&1; then echo "${package} is already there"; continue; fi

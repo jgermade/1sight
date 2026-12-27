@@ -68,8 +68,8 @@ it('starts only components, in any framework', async () => {
 
 it('asks for the versions that are tested here', async () => {
   const { devDependencies } = JSON.parse(await readFile(join(repository, 'package.json'), 'utf8'))
-  const { onesight, '@vitejs/plugin-react': _, ...rest } = asked
+  const { '1sight': tool, '@vitejs/plugin-react': _, ...rest } = asked
   expect(devDependencies).toMatchObject(rest)
   expect(Object.keys(rest)).toHaveLength(11)
-  expect((await run(program, ['--version'])).stdout.trim()).toBe(`onesight ${onesight!.slice(1)}`)
+  expect((await run(program, ['--version'])).stdout.trim()).toBe(`onesight ${tool!.slice(1)}`)
 })

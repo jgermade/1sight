@@ -1,3 +1,3 @@
 #!/usr/bin/env node
-// The same program with the name of the tool: npx 1sight create
+// What a project installs. The program is in `onesight`, which is older than this name.
 import 'onesight/onesight.js'

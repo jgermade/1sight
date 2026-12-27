@@ -1,7 +1,7 @@
 {
   "name": "1sight",
   "version": "0.0.0",
-  "description": "Starts a website or an application with a visual editor for its pages: npx 1sight create",
+  "description": "A visual editor for the components and pages of your sites, over files that are yours, and an MCP server for them.",
   "license": "(MIT OR Apache-2.0)",
   "type": "module",
   "bin": {
