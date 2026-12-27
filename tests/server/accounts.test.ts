@@ -3,7 +3,10 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { afterEach, beforeEach, expect, it } from 'vitest'
+import { Browser } from './browser.js'
 import { freePort, MailBox } from './mail.js'
 import type { RunningServer } from './rust.js'
 import { startServer } from './rust.js'
@@ -38,36 +41,8 @@ afterEach(async () => {
   await rm(folder, { recursive: true })
 })
 
-/** Somebody with a browser. */
-class Person {
-  cookie = ''
-  constructor(readonly email: string) {}
-  async ask(path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; json: any; text: string; headers: Headers }> {
-    const response = await fetch(server.url + path, {
-      redirect: 'manual', headers: { ...(this.cookie && { Cookie: this.cookie }), ...(body !== undefined && { 'Content-Type': 'application/json' }), ...headers },
-      ...(body !== undefined && { method: 'POST', body: JSON.stringify(body) }),
-    })
-    const cookie = response.headers.get('set-cookie')
-    if (cookie) this.cookie = cookie.split(';')[0]!
-    const text = await response.text()
-    return { status: response.status, text, headers: response.headers, json: text.startsWith('{') || text.startsWith('[') ? JSON.parse(text) : undefined }
-  }
-  /** What an administrator confirms with a code by mail. */
-  async confirming(path: string, body: unknown): ReturnType<Person['ask']> {
-    const { status, json } = await this.ask(path, body)
-    expect([status, json.confirm?.ways], path).toEqual([403, ['email']])
-    expect(await this.ask('api/account/confirm/start', { id: json.confirm.id, by: 'email' })).toMatchObject({ status: 200 })
-    expect(await this.ask('api/account/confirm', { id: json.confirm.id, code: await box.confirmation(this.email) })).toMatchObject({ status: 200 })
-    return this.ask(path, body)
-  }
-  async status(path: string, body?: unknown, headers?: Record<string, string>): Promise<number> {
-    return (await this.ask(path, body, headers)).status
-  }
-  async enter(): Promise<this> {
-    expect(await this.status('api/account/code', { email: this.email })).toBe(200)
-    expect(await this.status('api/account/enter', { email: this.email, code: await box.code(this.email) })).toBe(200)
-    return this
-  }
+class Person extends Browser {
+  constructor(email: string) { super(email, () => server.url, box) }
   async sees(): Promise<unknown> {
     const { json } = await this.ask('api/home')
     return [json.projects.map(({ path, role }: { path: string; role: string }) => `${path} ${role}`), json.entries.length]
@@ -382,6 +357,36 @@ it('asks administrators to confirm what outlasts a session or leaves others out'
   expect(box.received.filter(({ to, text }) => to === ana.email && text.includes('did this'))).toEqual([])
   // Who is not an administrator confirms nothing for a token.
   expect(await leo.status('api/account/tokens', token)).toBe(200)
+})
+
+it('gives a few attempts to confirm, and lets who has the terminal go on without it', async () => {
+  const ana = await setUp()
+  const token = { name: 'Claude', project: 'acme' }
+  const { json: { confirm: { id } } } = await ana.ask('api/account/tokens', token)
+  // It was not sent yet, and there is no passkey to use.
+  expect(await ana.status('api/account/confirm', { id, code: '123456' })).toBe(422)
+  expect(await ana.status('api/account/confirm/start', { id, by: 'passkey' })).toBe(403)
+  await ana.ask('api/account/confirm/start', { id, by: 'email' })
+  const code = await box.confirmation(ana.email)
+  // The code to confirm is not one to enter.
+  expect(await ana.status('api/account/enter', { email: ana.email, code })).toBe(422)
+  const wrong = code === '111111' ? '222222' : '111111'
+  for (let count = 0; count < 5; count++) expect(await ana.status('api/account/confirm', { id, code: wrong })).toBe(422)
+  expect(await ana.status('api/account/confirm', { id, code })).toBe(422)
+  expect(await ana.status('api/account/tokens', token)).toBe(403)
+
+  // Without a passkey, nobody can ask for one always.
+  expect((await ana.ask('api/accounts/confirm', { confirm: 'passkey' })).json.error).toContain('Add a passkey to your account first')
+  expect((await ana.confirming('api/accounts/confirm', { confirm: 'email' })).status).toBe(200)
+  expect((await ana.ask('api/accounts')).json.confirm).toBe('email')
+
+  const program = fileURLToPath(new URL('../../rust/target/debug/onesight', import.meta.url))
+  const { stdout } = await promisify(execFile)(program, [join(folder, 'all'), '--no-confirm'])
+  expect(stdout).toContain('Nothing has to be confirmed for ten minutes.')
+  expect(await ana.status('api/account/tokens', token)).toBe(200)
+  // The administrators are told all the same.
+  expect(await box.next(ana.email, 'ana@example.com did this')).toContain('Create a token for the project "acme"')
+  await expect(promisify(execFile)(program, [join(folder, 'editor'), '--no-confirm'])).rejects.toThrow('has no accounts')
 })
 
 it('keeps a project inside another one from reaching it', async () => {

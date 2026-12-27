@@ -52,11 +52,17 @@ pub fn open_store(file: &Path) -> io::Result<Store> {
     }
     eprintln!("The update was undone, and it had changed the accounts. The ones of before it are back.");
     let undone = beside(file, ".of-update");
-    // What was not written in the file yet goes with it.
+    // The accounts are there at every moment: without the file, the next start would make an empty one. So it is copied, and the other takes its place at once.
     for more in ["", "-wal", "-shm"] {
-        remove(&beside(&undone, more))?;
-        std::fs::rename(beside(file, more), beside(&undone, more))
-            .or_else(|error| if error.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(error) })?;
+        let (from, to) = (beside(file, more), beside(&undone, more));
+        remove(&to)?;
+        if from.is_file() {
+            std::fs::copy(from, to)?;
+        }
+    }
+    // They are of the ones of the update, and SQLite would read them with the others.
+    for more in ["-wal", "-shm"] {
+        remove(&beside(file, more))?;
     }
     std::fs::rename(copy, file)?;
     remove(&note)?;
@@ -107,6 +113,27 @@ mod tests {
             std::fs::write(beside(&file, ".update.json"), serde_json::to_vec(&Note { from: from.into(), at }).unwrap()).unwrap();
             assert!(open_store(&file).is_err(), "{from}");
         }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn accounts_that_could_not_be_given_back_stay() {
+        let directory = std::env::temp_dir().join(format!("onesight-backup-stops-{}", std::process::id()));
+        let file = directory.join("accounts.db");
+        // Something that cannot be taken away stops it in the middle.
+        let obstacle = beside(&file, ".of-update-wal");
+        std::fs::create_dir_all(&obstacle).unwrap();
+        let store = open_store(&file).unwrap();
+        store.set_setting("a", "before").unwrap();
+        back_up(&store, &file).unwrap();
+        drop(store);
+        change(&file);
+        for _ in 0..2 {
+            assert!(open_store(&file).is_err());
+            assert!(file.is_file());
+        }
+        std::fs::remove_dir(obstacle).unwrap();
+        assert_eq!(open_store(&file).unwrap().setting("a").unwrap().as_deref(), Some("before"));
         std::fs::remove_dir_all(directory).unwrap();
     }
 }

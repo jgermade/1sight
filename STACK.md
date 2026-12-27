@@ -136,6 +136,10 @@ rust/target/release/onesight ~/designs --serve --url https://design.example.com
 - A token is for the MCP servers of one project (`Authorization: Bearer …`), and can do what its person can at that moment.
 - `.onesight/accounts.db` has the accounts, and also the password of the mail server: only its user can read it. The designs are not in it.
 - Two people in the same component at once: the second one to save is told that it changed. The server makes no commits of the designs.
+- Updates (`rust/server/src/updates`): the server says that there is a new version, and never changes itself. With `selfUpdate.enabled` in the chart it writes the version that it wants
+  in a ConfigMap; `onesight updater`, another pod, starts a Job; and `onesight install-update`, in it, checks with `cosign` who signed the chart and runs `helm upgrade`. If the new
+  version does not start, Helm goes back, and `backup.rs` brings back the accounts of before if they had changed.
+  - `ONESIGHT_UPDATE_CHECK=off` does not look for versions, as in the tests. `ONESIGHT_RELEASES` and `ONESIGHT_KUBERNETES` change the addresses, for the tests, which have a false cluster.
 - In Export, a design goes to GitHub as a pull request (`rust/server/src/github`, `accounts/github.rs`): the exported code and the images that it uses.
   - It enters with an app of GitHub that an administrator makes in Server (its key makes tokens of an hour, for one repository), or with a token
     that an owner gives for their project. Both are in `accounts.db`, and the browser never gets them back. Only administrators choose a repository

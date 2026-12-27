@@ -144,3 +144,50 @@ it('enters with a passkey', async () => {
   await Promise.all([entered(), page.getByRole('button', { name: 'Use a passkey' }).click()])
   await page.getByRole('region', { name: 'acme' }).waitFor()
 })
+
+it('confirms only with a passkey, if the administrators want', async () => {
+  // As it is asked to confirm.
+  allow(/403|422/)
+  const devices = await page.context().newCDPSession(page)
+  await devices.send('WebAuthn.enable', { enableUI: false })
+  await devices.send('WebAuthn.addVirtualAuthenticator', {
+    options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
+  })
+  await setUp()
+  const account = page.getByRole('dialog', { name: 'Your account' })
+  const server = page.getByRole('dialog', { name: 'Server' })
+  const only = server.getByRole('combobox', { name: 'How administrators confirm' })
+  await page.getByRole('button', { name: 'Server' }).click()
+  await only.selectOption('passkey')
+  await server.getByText('Add a passkey to your account first').waitFor()
+  expect(await only.inputValue()).toBe('both')
+  await server.getByRole('button', { name: 'Close' }).click()
+
+  await page.getByRole('button', { name: 'ana@example.com', exact: true }).click()
+  await account.getByRole('form', { name: 'New passkey' }).getByLabel('Name').fill('Laptop')
+  await account.getByRole('button', { name: 'Add a passkey' }).click()
+  await confirm('Add a passkey to your account')
+  await account.getByRole('button', { name: 'Delete the passkey Laptop' }).waitFor()
+  await account.getByRole('button', { name: 'Close' }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Confirm that it is you' })
+  await page.getByRole('button', { name: 'Server' }).click()
+  await only.selectOption('passkey')
+  await dialog.getByRole('button', { name: 'Use a passkey' }).click()
+  await dialog.waitFor({ state: 'detached' })
+  await expect.poll(async () => (await (await page.request.get(`${own.url}api/accounts`)).json()).confirm).toBe('passkey')
+  await server.getByRole('button', { name: 'Close' }).click()
+
+  // The mail is not offered any more, not even to delete the last one.
+  await page.getByRole('button', { name: 'ana@example.com', exact: true }).click()
+  await account.getByRole('button', { name: 'Delete the passkey Laptop' }).click()
+  await dialog.getByText('Delete a passkey of your account').waitFor()
+  expect(await dialog.getByRole('button', { name: 'Send me a code' }).count()).toBe(0)
+  await dialog.getByRole('button', { name: 'Use a passkey' }).click()
+  await expect.poll(() => account.getByRole('button', { name: /^Delete the passkey/ }).count()).toBe(0)
+  // Without one, only adding it can be confirmed, by mail.
+  const token = account.getByRole('form', { name: 'New token' })
+  await token.getByLabel('Name').fill('Claude')
+  await token.getByRole('button', { name: 'Create a token' }).click()
+  await account.getByText('This is confirmed with a passkey. Add one first').waitFor()
+})

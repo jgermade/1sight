@@ -101,6 +101,14 @@ kubectl logs -n onesight deploy/onesight
 
 A proxy has to let through images of up to 30 MB: in nginx, `client_max_body_size 32m`.
 
+### Updates
+
+*Server* tells the administrators that there is a new version, with the command to install it. In Kubernetes they can install it from there, if the chart has `selfUpdate.enabled`: see
+[its README](deploy/helm/onesight/README.md#updates).
+
+What gives access for long or leaves somebody out, as making another administrator, deleting an account or creating a token, administrators confirm with a passkey or a code by mail, and the
+others get a mail. If nobody can confirm, `onesight ~/designs --no-confirm`, in the server, lets them go on for ten minutes without it.
+
 ### To GitHub
 
 In **Export**, choose the framework and connect the app with the repository of its site. **Publish**, which is also in the bar, opens a pull request with the code, the images and the fonts that it

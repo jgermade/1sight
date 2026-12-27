@@ -645,7 +645,7 @@ impl Accounts {
         }
         self.confirmed(request, who, &format!("Update 1sight to {version}"), false, || {
             self.updates.request(&self.store, &version).map_err(|error| refused(422, &error))?;
-            println!("{} updates 1sight to {version}.", who.email);
+            eprintln!("{} updates 1sight to {version}.", who.email);
             send_json(200, &json!({}))
         })
     }

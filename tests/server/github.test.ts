@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest'
+import { Browser } from './browser.js'
 import { FakeGitHub } from './github.js'
 import { freePort, MailBox } from './mail.js'
 import type { RunningServer } from './rust.js'
@@ -57,42 +58,14 @@ afterEach(async () => {
   await rm(folder, { recursive: true })
 })
 
-class Person {
-  cookie = ''
-  constructor(readonly email: string) {}
-  async ask(path: string, body?: unknown): Promise<{ status: number; json: any; text: string; headers: Headers }> {
-    const response = await fetch(server.url + path, {
-      redirect: 'manual', headers: { ...(this.cookie && { Cookie: this.cookie }), ...(body !== undefined && { 'Content-Type': 'application/json' }) },
-      ...(body !== undefined && { method: 'POST', body: JSON.stringify(body) }),
-    })
-    const cookie = response.headers.get('set-cookie')
-    if (cookie) this.cookie = cookie.split(';')[0]!
-    const text = await response.text()
-    return { status: response.status, text, headers: response.headers, json: /^[{[]/.test(text) ? JSON.parse(text) : undefined }
-  }
-  /** What an administrator confirms with a code by mail. */
-  async confirming(path: string, body: unknown): ReturnType<Person['ask']> {
-    const { status, json } = await this.ask(path, body)
-    expect([status, json.confirm?.ways], path).toEqual([403, ['email']])
-    expect(await this.ask('api/account/confirm/start', { id: json.confirm.id, by: 'email' })).toMatchObject({ status: 200 })
-    expect(await this.ask('api/account/confirm', { id: json.confirm.id, code: await box.confirmation(this.email) })).toMatchObject({ status: 200 })
-    return this.ask(path, body)
-  }
+class Person extends Browser {
+  constructor(email: string) { super(email, () => server.url, box) }
 }
-async function setUp(): Promise<Person> {
-  const ana = new Person('ana@example.com')
-  const mail = { host: '127.0.0.1', port: box.port, from: 'onesight@example.com', tls: 'none' }
-  await ana.ask('api/account/setup', { token: server.code, email: ana.email, mail })
-  expect((await ana.ask('api/account/setup/code', { token: server.code, code: await box.code(ana.email) })).status).toBe(200)
-  return ana
-}
+const setUp = (): Promise<Person> => new Person('ana@example.com').setUp(server.code)
 async function invite(by: Person, email: string, role: string): Promise<Person> {
   await by.ask('api/people', { project: 'acme', email, role })
   await box.next(email)
-  const person = new Person(email)
-  await person.ask('api/account/code', { email })
-  await person.ask('api/account/enter', { email, code: await box.code(email) })
-  return person
+  return new Person(email).enter()
 }
 const API = 'acme/apps/web/-/api/github'
 const place = { repository: 'acme/site', branch: '', target: 'react', to: 'src/design', pages: null, public: 'public' }
