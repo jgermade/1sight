@@ -284,6 +284,7 @@ The editor has three modes, at the top. "Components" is for the pieces, and "Str
 `docs/format.md`). A new view can start inside a component that others go inside, which is how views share a header and a menu; the icon of a diamond with a cross
 marks those components. "Inside", in the panel of a view, puts one that is already made in a component like that, around any other, and takes it out. The flag is the first view that the app shows. Going into a component from a view does not change the mode.
 
+"Components", again or with "All" in the trail, shows every component on the canvas with its own size (`BoardView.html`), and a click opens it.
 "Structure" opens the map of the views. Pulling from the point of an event to a view connects them, and to an empty place makes a new view. From the point of a view,
 it asks which event. What nothing takes to from the first view is marked, and counted at the top. The panel of a view has its title, its description and its address, which can be one for each language, what its events do and
 where its props come from. "Go to", in the panel of an element, connects it: a link gets `view`, and a button an event of the view. A component inserted in a view brings the

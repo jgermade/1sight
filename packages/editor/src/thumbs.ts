@@ -12,12 +12,27 @@ export interface Thumbs {
   readonly fixtureOf: (name: string) => Fixture | undefined
 }
 
+/** A value of the design that is being tried, before it is saved. */
+export interface Tried { readonly name: string; readonly value: string }
+
 /** The screens that a component is measured in. */
 export const WIDE = 1280
 export const NARROW = 400
 const GAP = 10
 
 export interface Framing { width: number; height: number; scale: number }
+
+/** What is longer is cut, because it would leave the others far away. */
+const LONGEST = 1600
+
+/** The box that shows a component with its own size, up to the one of the screen that it is drawn in. */
+export function frameReal({ left, top, width, height }: DOMRect, screen: number, zoom: number): Framing & { box: string } {
+  const [wide, long] = [Math.min(width, screen - left), Math.min(LONGEST, height)]
+  return {
+    width: screen, height: Math.ceil(top + long), scale: zoom,
+    box: `width: ${wide * zoom}px; height: ${long * zoom}px; --left: ${-left * zoom}px; --top: ${-top * zoom}px`,
+  }
+}
 
 /** How a component goes in a box: whole and in the middle if it is small, and from its top if it is long. */
 export function frameOf(size: { width: number; height: number }, width: number, height: number): Framing & { padding: string } {

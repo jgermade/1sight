@@ -1,0 +1,36 @@
+<!-- Every component as it is, one beside another, on the canvas. -->
+<script :setup="{ groups, thumbs, width, zoom, tried }: Props" lang="ts">
+  import type { Thumbs, Tried } from './thumbs'
+
+  interface Props {
+    groups: readonly { readonly title: string; readonly names: readonly string[] }[]
+    thumbs: Thumbs | undefined
+    /** Of the screen that they are drawn in. Without it, each one has the one that suits it. */
+    width: number | undefined
+    zoom: number
+    /** A value of the design that is being tried. */
+    tried: Tried | undefined
+  }
+
+  const ComponentThumb = await import('./ComponentThumb.html')
+
+  const onWheel = (event: WheelEvent): void => {
+    // A pinch on a touchpad comes as a wheel with Ctrl.
+    if (!event.ctrlKey && !event.metaKey) return
+    event.preventDefault()
+    const pixels = event.deltaMode === 0 ? event.deltaY : event.deltaY * 30
+    $emit('zoom', zoom * Math.exp(-Math.max(-60, Math.min(60, pixels)) / 200))
+  }
+</script>
+
+<div class="canvas board" role="group" aria-label="All the components" @wheel="onWheel">
+  <section :each="group in groups" :key="group.title" :aria-label="group.title">
+    <h2 :if="groups.length > 1">{{ group.title }}</h2>
+    <ul>
+      <li :each="name in group.names" :key="name">
+        <button type="button" :title="`Open ${name}`" @click="$emit('open', name)">{{ name }}</button>
+        <ComponentThumb :name="name" :thumbs="thumbs" :real="{ width, zoom }" :tried="tried" />
+      </li>
+    </ul>
+  </section>
+</div>

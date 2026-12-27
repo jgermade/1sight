@@ -15,6 +15,7 @@
   const { addressOf, BASE, cssAt, siteAddressOf } = await import('./address')
   const AppIcon = await import('./AppIcon.html')
   const BrandPanel = await import('./BrandPanel.html')
+  const BoardView = await import('./BoardView.html')
   const CanvasView = await import('./CanvasView.html')
   const CheckPanel = await import('./CheckPanel.html')
   const ComponentThumb = await import('./ComponentThumb.html')
@@ -98,6 +99,8 @@
   /** The address of the mode, when none of its views is open. No name has a slash. */
   const STRUCTURE = '/structure'
   const INTEGRATION = '/integration'
+  /** Every component. */
+  const BOARD = '/components'
   type Mode = 'components' | 'structure' | 'integration'
   /** The one that stays while the user goes into the components of a view. */
   let keptMode: Mode | undefined
@@ -105,7 +108,7 @@
     let last: Mode = 'components'
     // What is open may have just been deleted.
     return (kept: Mode | undefined, open: string, views: readonly string[], components: readonly string[]): Mode =>
-      (last = kept ?? (open === INTEGRATION ? 'integration' : open === STRUCTURE || views.includes(open) ? 'structure' : components.includes(open) ? 'components' : last))
+      (last = kept ?? (open === INTEGRATION ? 'integration' : open === STRUCTURE || views.includes(open) ? 'structure' : open === BOARD || components.includes(open) ? 'components' : last))
   })()
   const mode = derived(() => modeOf(keptMode, wanted, viewNames.value, names.value))
   const listed = derived(() => (mode.value === 'structure' ? viewNames.value : names.value))
@@ -121,7 +124,7 @@
     const parts = found.filter((name) => !tops.includes(name))
     return [{ title: 'Components', names: tops }, { title: 'Used in others', names: parts }].filter((group) => group.names.length > 0)
   })
-  const component = derived(() => (has(wanted) ? wanted : mode.value === 'components' ? listed.value[0] : undefined))
+  const component = derived(() => (has(wanted) ? wanted : mode.value === 'components' && wanted !== BOARD ? listed.value[0] : undefined))
   const files = derived(() => (component.value ? source.value!.components[component.value] : undefined))
   const html = derived(() => files.value?.html ?? '')
   /** Paths move when the document changes: follow the node. */
@@ -251,17 +254,24 @@
   /** The component that was open before going to the views. */
   const kept: { component?: string | undefined } = $raw({})
   const setMode = (next: Mode): void => {
-    // From a view, the mode goes back to the map.
-    if (next === mode.value && next === 'components') return
-    if (mode.value === 'components') kept.component = trail[0]?.component ?? component.value
+    // From a view, the mode goes back to the map, and from a component to all of them.
+    const isBack = next === mode.value && next === 'components' && names.value.length > 0
+    if (mode.value === 'components') kept.component = isBack ? BOARD : trail[0]?.component ?? component.value ?? BOARD
     const last = kept.component
     search = ''
     isNaming = false
     naming = undefined
-    open(next === 'integration' ? INTEGRATION : next === 'structure' ? STRUCTURE : last !== undefined && has(last) ? last : names.value[0] ?? '')
+    open(next === 'integration' ? INTEGRATION : next === 'structure' ? STRUCTURE : last !== undefined && (last === BOARD || has(last)) ? last : names.value[0] ?? '')
     // Without any component, nothing says which mode it is.
     if (mode.value !== next) keptMode = next
   }
+
+  /** Every component on the canvas. */
+  const isBoard = derived(() => mode.value === 'components' && component.value === undefined && names.value.length > 0 && compiled.value !== undefined)
+  /** Far enough to see several. */
+  const FAR = 0.33
+  let boardZoom = FAR
+  const shownZoom = derived(() => (isBoard.value ? boardZoom : zoom))
 
   /* The map. */
   const isMap = derived(() => mode.value === 'structure' && component.value === undefined && viewNames.value.length > 0 && compiled.value !== undefined)
@@ -495,7 +505,8 @@
   const setZoom = (value: number): void => {
     const next = Math.min(4, Math.max(0.1, value))
     // Easy to come back to the real size.
-    zoom = Math.abs(next - 1) < 0.02 ? 1 : next
+    if (isBoard.value) boardZoom = Math.min(2, next)
+    else zoom = Math.abs(next - 1) < 0.02 ? 1 : next
   }
   /** The largest zoom that shows the whole width, without making it larger. */
   const fitting = (): number => {
@@ -506,7 +517,8 @@
   }
   /** Between the real size and the one that fits. */
   const toggleZoom = (): void => {
-    zoom = zoom === 1 ? fitting() : 1
+    if (isBoard.value) boardZoom = boardZoom === 1 ? FAR : 1
+    else zoom = zoom === 1 ? fitting() : 1
   }
   const setWidth = (value: number | undefined): void => {
     width = value
@@ -1050,7 +1062,7 @@
       <h2>Insert</h2>
       <InsertPanel :components="paletteComponents.value" :thumbs="thumbs.value" @insert="insert($event.detail)" />
     </section>
-    <section :if="!isMap.value" class="nodes">
+    <section :if="!isMap.value && !isBoard.value" class="nodes">
       <h2>Nodes</h2>
       <NodeTree
         :rows="rows.value" :chosen="selectedId.value" :hovered="hovered" :place="place.value" :holds="holdsRow" :nestable="nestable.value"
@@ -1074,11 +1086,12 @@
         <button type="button" :aria-pressed="mode.value === 'integration'" title="What it is exported to, and the code that it needs" @click="setMode('integration')"><AppIcon name="integration" />Integration</button>
       </div>
       <nav class="trail" aria-label="Trail">
+        <span :if="mode.value === 'structure' && component.value" style="display: contents"><button type="button" @click="setMode('structure')">Map</button><span aria-hidden="true">›</span></span>
+        <span :if="mode.value === 'components' && component.value && names.value.length > 1" style="display: contents"><button type="button" title="Every component on the canvas" @click="setMode('components')">All</button><span aria-hidden="true">›</span></span>
         <span :each="visited, index in trail" :key="index" style="display: contents">
           <button type="button" @click="leaveTo(index)">{{ visited.component }}</button><span aria-hidden="true">›</span>
         </span>
-        <span :if="mode.value === 'structure' && component.value" style="display: contents"><button type="button" @click="setMode('structure')">Map</button><span aria-hidden="true">›</span></span>
-        <h1>{{ mode.value === 'integration' ? 'Integration' : isMap.value ? 'Map' : component.value ?? self.value?.name ?? '1sight' }}</h1>
+        <h1>{{ mode.value === 'integration' ? 'Integration' : isMap.value ? 'Map' : isBoard.value ? 'All the components' : component.value ?? self.value?.name ?? '1sight' }}</h1>
       </nav>
       <button :if="viewNames.value.length > 0 && mode.value === 'structure'" type="button" class="opener" :aria-pressed="trying !== undefined" title="Go through the app, with the examples as its data" @click="trying ? trying = undefined : tryApp()"><AppIcon name="play" /><span>Try</span></button>
       <button :if="component.value" type="button" class="opener" :aria-pressed="isChecking" :title="fillers.value.length > 0 ? `${fillers.value.length} to fill in. Check it and the accessibility` : 'Check the accessibility'" @click="isChecking = !isChecking"><AppIcon name="check" /><span>Check</span><i :if="fillers.value.length > 0" class="tally" aria-hidden="true">{{ fillers.value.length }}</i></button>
@@ -1104,9 +1117,9 @@
         <button :each="known in WIDTHS" :key="known.label" type="button" :aria-label="known.label" :title="known.value ? `${known.label}, ${known.value}px` : 'The whole width'" :aria-pressed="width === known.value" @click="setWidth(known.value)"><AppIcon :name="known.icon" /></button>
       </div>
       <div :if="mode.value !== 'integration' && !isMap.value && !trying" class="joined" role="group" aria-label="Zoom">
-        <button type="button" aria-label="Zoom out" title="Zoom out (Ctrl+wheel)" @click="setZoom(zoom / 1.25)"><AppIcon name="minus" /></button>
-        <button type="button" class="zoom" title="Real size, or the whole width" @click="toggleZoom()">{{ Math.round(zoom * 100) }}%</button>
-        <button type="button" aria-label="Zoom in" title="Zoom in (Ctrl+wheel)" @click="setZoom(zoom * 1.25)"><AppIcon name="plus" /></button>
+        <button type="button" aria-label="Zoom out" title="Zoom out (Ctrl+wheel)" @click="setZoom(shownZoom.value / 1.25)"><AppIcon name="minus" /></button>
+        <button type="button" class="zoom" title="Real size, or the whole width" @click="toggleZoom()">{{ Math.round(shownZoom.value * 100) }}%</button>
+        <button type="button" aria-label="Zoom in" title="Zoom in (Ctrl+wheel)" @click="setZoom(shownZoom.value * 1.25)"><AppIcon name="plus" /></button>
       </div>
       <div :if="narrowQuery.value" class="joined" role="group" aria-label="Style changes are for">
         <button type="button" :aria-pressed="!isEveryWidth" :title="`Style changes only apply with ${narrowQuery.value}`" @click="setEveryWidth(false)">Up to {{ widthLimit(narrowQuery.value) }}px</button>
@@ -1141,6 +1154,10 @@
     <MapView
       :elseif="isMap.value && compiled.value" :project="compiled.value.project" :thumbs="thumbs.value" :chosen="chosenView"
       @choose="chooseView($event.detail ?? undefined)" @open="open($event.detail)" @connect="connectViews($event.detail)" @create="createFrom($event.detail)"
+    />
+    <BoardView
+      :elseif="isBoard.value" :groups="groups.value" :thumbs="thumbs.value" :width="width" :zoom="boardZoom" :tried="previewValue"
+      @open="open($event.detail)" @zoom="setZoom($event.detail)"
     />
     <CanvasView
       :elseif="view.value"
@@ -1219,7 +1236,7 @@
     />
     <nav class="crumbs" aria-label="Selection">
       <button :each="row in ancestors.value" :key="row.id" type="button" :aria-current="row.id === selectedId.value" @click="select(row.id, selectedItems)">{{ row.name }}</button>
-      <span :if="ancestors.value.length === 0" class="note">{{ trying ? 'Use it as who visits it. No code runs, and nothing is saved.' : isMap.value ? 'Pull from the point of an event to the view that it takes to, or to an empty place for a new one.' : mode.value === 'integration' ? 'What is written here goes to onesight.json. The code of the views is yours: 1sight begins it, and never changes it.' : 'Click an element to select it.' }}</span>
+      <span :if="ancestors.value.length === 0" class="note">{{ trying ? 'Use it as who visits it. No code runs, and nothing is saved.' : isMap.value ? 'Pull from the point of an event to the view that it takes to, or to an empty place for a new one.' : mode.value === 'integration' ? 'What is written here goes to onesight.json. The code of the views is yours: 1sight begins it, and never changes it.' : isBoard.value ? 'Click a component to open it. What you change in the values of the design is seen in all of them.' : 'Click an element to select it.' }}</span>
       <span :if="hint" class="keys">{{ hint }}</span>
     </nav>
   </main>

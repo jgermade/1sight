@@ -98,6 +98,7 @@ ul { list-style: none; }
 .side { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 8px; min-height: 0; padding: 10px 0 10px 10px; }
 .side h2 { padding: 10px 12px 6px; font-size: 13px; font-weight: 700; }
 .components { max-height: 34dvh; padding-bottom: 6px; overflow: auto; }
+.components:only-child { max-height: none; min-height: 0; grid-row: 1 / -1; }
 .components .fixed { position: sticky; z-index: 3; top: 0; background: var(--panel); }
 .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 2px 12px 6px; }
 .card { position: relative; min-width: 0; scroll-margin: 90px 0 8px; }
@@ -243,6 +244,21 @@ ul { list-style: none; }
 .own-rule { width: 100%; padding: 6px 8px; border: 1px solid var(--accent); border-radius: 7px; background: var(--surface); font-family: ui-monospace, monospace; font-size: 12px; }
 .sources .new span { color: var(--accent); }
 .sources small { color: var(--muted); }
+
+/* Every component. */
+.board { display: grid; gap: 36px; align-content: start; }
+.board h2 { margin-bottom: 14px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.board ul { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; margin: 0; padding: 0; list-style: none; }
+.board li { position: relative; max-width: 100%; }
+.board li > button { display: block; margin-bottom: 6px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; cursor: pointer; }
+/* The whole drawing is the button. */
+.board li > button::after { position: absolute; z-index: 1; inset: 22px 0 0; border-radius: 8px; content: ''; }
+.board li > button:is(:hover, :focus-visible) { color: var(--text); }
+.board li > button:hover::after { box-shadow: 0 0 0 2px var(--accent); }
+.board li > button:focus-visible { outline: none; }
+.board li > button:focus-visible::after { box-shadow: 0 0 0 3px var(--accent); }
+.board iframe { left: var(--left); top: var(--top); }
+.board .thumb:not(.shown) { width: 200px; height: 120px; }
 
 /* The map of the views. */
 .map { position: relative; }
