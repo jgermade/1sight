@@ -26,6 +26,7 @@ use crate::local::{
 };
 use crate::paths::{decode, encode_path};
 use crate::site::{Site, load_site};
+use crate::uploads::UPLOAD;
 
 struct FirstScreen {
     root: PathBuf,
@@ -300,8 +301,9 @@ impl FirstScreen {
         if let Some(opened) = editors.get(path) {
             return Ok(Some(opened.clone()));
         }
+        let address = self.accounts.as_ref().map(|accounts| accounts.address().to_owned());
         let home = "../".repeat(address_of(path).matches('/').count());
-        let editor = Editor::open(self.root.join(path), Options { output: None, home: Some(home), ..self.options.clone() })?;
+        let editor = Editor::open(self.root.join(path), Options { output: None, home: Some(home), address, prefix: address_of(path), ..self.options.clone() })?;
         let opened = Opened { editor, project: entry.project };
         editors.insert(path.into(), opened.clone());
         Ok(Some(opened))
@@ -369,6 +371,15 @@ impl Service for FirstScreen {
             let (Some(path), Some((who, project))) = (asked, given) else { return send_error(401, "The token is not right.") };
             let is_of_it = self.find(&path)?.is_some_and(|entry| entry.project == project);
             return if is_of_it { self.answer_as(request, Some(&who)) } else { Ok(not_found()) };
+        }
+        // Only an editor that is open can have given it, so nobody makes others open.
+        let sent = split_address(request.path()).filter(|(_, rest)| rest.starts_with(UPLOAD)).map(|(path, rest)| (decode(path), String::from(rest)));
+        if let Some((path, rest)) = sent {
+            let opened = path.and_then(|path| lock(&self.editors).get(&path).cloned());
+            let Some(opened) = opened else { return Ok(not_found()) };
+            let mut request = request;
+            request.url.set_path(&rest);
+            return opened.editor.take_upload(&request);
         }
         let who = self.identify(accounts, &request)?;
         self.answer_as(request, Some(&who))

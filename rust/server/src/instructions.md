@@ -57,7 +57,7 @@ changes it. Choose the framework and its shape (components, a web or an applicat
 If there is a get_selection tool, the user works in an editor next to you: call it when they say
 "this" without naming it.
 
-To use an image of the site, look at them with show_images.
+To use an image of the site, look at them with show_images. To bring one, or a font or a video, use add_file: do not point to other sites.
 After changing how something looks, check it with screenshot. Before you finish a component, run
 check_accessibility and fix what it finds.
 

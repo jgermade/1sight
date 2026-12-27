@@ -25,6 +25,7 @@ pub mod selection;
 pub mod settings;
 pub mod site;
 pub mod tools;
+pub mod uploads;
 pub mod values;
 pub mod watch;
 pub mod workspace;

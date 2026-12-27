@@ -303,6 +303,8 @@ user's code, which is the data that only has an example and the events that noth
 version of a file of code, once. While it keeps the comment of its first line, the export still counts the view as one without code.
 In the MCP server, `read_content` also says which components of the project can show each part of the texts, with the same rules as the editor
 (`rust/core/src/fitting.rs`). `read_exports` says what "Export" and "Integration" do and `set_export` changes it, with the same checks. A change can be undone in the editor. Starting a file of code is only in the editor.
+`add_file` brings an image, a font, a video or a sound. A message is small, so it gives an address (`rust/server/src/uploads.rs`) to send the file with `curl`: it is for one
+file, for ten minutes, and it is the only thing that `--serve` takes without a session or a token.
 
 "Data" in the inspector says where what an element shows comes from: a text, an attribute, a list to repeat or a condition
 is connected to a property, to a text of the site or to something new, which is created with its type and its example.
@@ -420,8 +422,8 @@ Ask before: adding a dependency, adding syntax to the format, or adding a packag
 5. The format has no free JavaScript: property paths and negation only.
 6. The HTTP server listens on `127.0.0.1` only, and rejects any other `Host` or `Origin`. In the image of Docker it
    listens on every address of the container, because Docker publishes the port, and rejects the same.
-   With `--serve` the only `Host` and `Origin` are the ones of `--url`, and nothing is answered without a session or a token, except the page to enter
-   and `/healthz`.
+   With `--serve` the only `Host` and `Origin` are the ones of `--url`, and nothing is answered without a session or a token, except the page to enter,
+   `/healthz` and the addresses that `add_file` gives, which nobody can guess and take one file.
 
 ## Git
 

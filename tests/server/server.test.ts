@@ -46,7 +46,7 @@ const read = (path: string): Promise<string> => readFile(join(directory, path), 
 describe('MCP server', () => {
   it('offers its tools and explains the format', async () => {
     const { tools } = await client.listTools()
-    expect(tools.map(({ name }) => name)).toEqual(['list_components', 'read_component', 'apply_ops', 'read_content', 'set_content', 'read_pending', 'translate', 'add_language', 'make_translatable', 'set_values', 'screenshot', 'show_images', 'check_accessibility', 'read_exports', 'set_export', 'export'])
+    expect(tools.map(({ name }) => name)).toEqual(['list_components', 'read_component', 'apply_ops', 'read_content', 'set_content', 'read_pending', 'translate', 'add_language', 'make_translatable', 'set_values', 'screenshot', 'show_images', 'add_file', 'check_accessibility', 'read_exports', 'set_export', 'export'])
     expect(client.getInstructions()).toContain('<template each=')
   })
 
@@ -258,6 +258,10 @@ describe('screenshot', () => {
     expect(content[1]!.data!.length).toBeGreaterThan(1000)
     expect((await call('show_images', { find: 'RED svg' })).text).toContain('1. /images/red%20one.svg')
     expect((await call('show_images', { find: 'green' })).failed).toBe(true)
+    // Without HTTP, the assistant is in the same computer.
+    expect((await call('add_file', { name: 'a.png' })).text).toContain('copy the file to ')
+    expect((await call('add_file', { name: 'a.png', content: Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64') })).text).toContain('/images/a.png')
+    expect((await call('add_file', { name: 'a.png', content: '%' })).failed).toBe(true)
   })
 
   it('reads, shows and changes the texts of the site', async () => {

@@ -255,6 +255,11 @@ impl Accounts {
         Ok((accounts, token))
     }
 
+    /// The one for the people, without the `/` at the end.
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+
     /// Another site of the same domain cannot change a cookie with `__Host-`.
     fn cookie(&self) -> &'static str {
         if self.is_https { "__Host-onesight" } else { "onesight" }

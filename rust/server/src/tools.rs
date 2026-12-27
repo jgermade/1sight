@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use indexmap::{IndexMap, IndexSet};
 use onesight_core::ast::Node;
 use onesight_core::content::{read_content, read_fixtures, resolve_fixture};
@@ -32,12 +34,13 @@ use crate::content::load_content;
 use crate::exports::export_to_site;
 use crate::files::{load_layers, load_project, save_files};
 use crate::findings::describe_findings;
-use crate::images::{SiteImage, list_brand_images, list_images};
+use crate::images::{ImageError, SiteImage, list_brand_images, list_images, save_brand_image, save_file};
 use crate::integration::{CodeFile, Exporting, exports_of, written_exports};
 use crate::paths::relative;
 use crate::selection::{Selection, Selections};
 use crate::settings::SETTINGS;
 use crate::site::{Site, load_site};
+use crate::uploads::{Uploads, Wanted};
 use crate::values::ValueChange;
 use crate::workspace::{Failure, Outcome, Reason, Refusal, Saved, TextChange, Translation, Workspace, revision_in};
 
@@ -58,6 +61,8 @@ pub struct Tools {
     pub scripts: Arc<Scripts>,
     /// What the user has selected in the editor. Without an editor, there is no `get_selection`.
     pub selections: Option<Arc<Selections>>,
+    /// Where the files that are too large for a message are sent. Only over HTTP.
+    pub uploads: Option<Arc<Uploads>>,
 }
 
 pub struct ToolResult {
@@ -192,6 +197,23 @@ struct ImagesArguments {
 }
 
 #[derive(Deserialize)]
+struct FileArguments {
+    #[serde(flatten)]
+    wanted: Wanted,
+    /// In base64, or the text of an SVG.
+    content: Option<String>,
+}
+
+/// Saves what was asked for, and gives its address in the design.
+pub fn save_wanted(site: &Site, wanted: &Wanted, content: &[u8]) -> Result<String, String> {
+    let saved = if wanted.brand { save_brand_image(site, &wanted.name, content) } else { save_file(site, &wanted.name, wanted.near.as_deref(), content) };
+    saved.map_err(|error| match error {
+        ImageError::Refused(message) => message,
+        ImageError::Io(error) => failed(error),
+    })
+}
+
+#[derive(Deserialize)]
 struct ExportArguments {
     target: Target,
     #[serde(default)]
@@ -233,6 +255,7 @@ impl Tools {
             "set_values" => read(name, arguments).and_then(|arguments| self.set_values(&arguments)),
             "screenshot" => read(name, arguments).and_then(|arguments| self.screenshot(&arguments)),
             "show_images" => read(name, arguments).and_then(|arguments| self.show_images(&arguments)),
+            "add_file" => read(name, arguments).and_then(|arguments| self.add_file(arguments)),
             "check_accessibility" => read(name, arguments).and_then(|arguments| self.check_accessibility(&arguments)),
             "read_exports" => self.read_exports(),
             // Without them, it could be read as if it were to stop exporting.
@@ -503,6 +526,41 @@ impl Tools {
         lines.extend(note);
         content.insert(0, text_part(&lines.join("\n")));
         Ok(ToolResult { content, is_error: false })
+    }
+
+    /// Saves a file that is in the message, or says where to send it.
+    fn add_file(&self, FileArguments { wanted, content }: FileArguments) -> Answer {
+        let site = load_site(self.workspace.enter().directory).map_err(failed)?;
+        let place = if wanted.brand { site.brand.as_ref().map(|brand| brand.directory.join("images")) } else { site.public_directory.clone() };
+        let Some(place) = place else {
+            let missing = if wanted.brand {
+                "This app has no brand yet.".into()
+            } else {
+                format!("There is no place for files: {SETTINGS} does not say which directory is \"public\".")
+            };
+            return Err(missing);
+        };
+        if let Some(content) = content {
+            let is_text = content.trim_start().starts_with('<');
+            let bytes = if is_text { Ok(content.into_bytes()) } else { BASE64_STANDARD.decode(content.split_whitespace().collect::<String>()) };
+            let url = save_wanted(&site, &wanted, &bytes.map_err(|_| "The content is not base64, nor the text of an SVG.")?)?;
+            return text(&[format!("Saved. Its address in the design is {url}")]);
+        }
+        let Some(uploads) = &self.uploads else {
+            return text(&[format!(
+                "This server is in the same computer: copy the file to {}. What is there is served at \"/{}\".",
+                place.display(),
+                if wanted.brand { "@brand/images/" } else { "" }
+            )]);
+        };
+        let name = wanted.name.replace(['\'', '\\'], "");
+        let address = uploads.open(wanted).ok_or("There are too many files on their way. Send them first.")?;
+        text(&[
+            format!(
+                "Send the file here, in ten minutes. It is only for it, and needs no token:\n\ncurl -sS --data-binary '@{name}' -H 'Content-Type: application/octet-stream' '{address}'"
+            ),
+            "The answer has the \"url\" to use in the design. If you cannot run commands, ask the user to run it, or to add the file in the editor.".into(),
+        ])
     }
 
     fn check_accessibility(&self, arguments: &ShowArguments) -> Answer {

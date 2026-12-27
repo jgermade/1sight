@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 fn ask(message: &Value) -> Option<Value> {
     let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
-    let tools = Tools { workspace: Arc::new(Workspace::new(examples)), output: None, scripts: Arc::new(Scripts::default()), selections: None };
+    let tools = Tools { workspace: Arc::new(Workspace::new(examples)), output: None, scripts: Arc::new(Scripts::default()), selections: None, uploads: None };
     answer(&tools, message.to_string().as_bytes())
 }
 
@@ -82,7 +82,7 @@ fn exports_to_the_site_after_a_change() {
     std::fs::create_dir_all(&design).expect("the test directory");
     std::fs::write(root.join("package.json"), "{}").expect("the test directory");
     std::fs::write(design.join("onesight.json"), r#"{ "export": { "vue": "../src/design" } }"#).expect("the test directory");
-    let tools = Tools { workspace: Arc::new(Workspace::new(&design)), output: None, scripts: Arc::new(Scripts::default()), selections: None };
+    let tools = Tools { workspace: Arc::new(Workspace::new(&design)), output: None, scripts: Arc::new(Scripts::default()), selections: None, uploads: None };
     let result = tools.call("apply_ops", json!({ "component": "x-note", "ops": [{ "op": "create", "html": "<p>Hi</p>" }] })).map(|result| result.into_json());
     let is_there = root.join("src/design/x-note/x-note.vue").exists();
     std::fs::remove_dir_all(&root).expect("the test directory");

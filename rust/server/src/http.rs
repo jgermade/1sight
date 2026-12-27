@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use axum::body::{Body, Bytes};
-use axum::http::{Method, Response};
+use axum::http::{Method, Response, header};
 use onesight_core::tree::NodePath;
 use onesight_core::validate::is_view_name;
 use onesight_export::Target;
@@ -37,7 +37,8 @@ use crate::paths::relative;
 use crate::selection::{Selection, Selections};
 use crate::settings::name_of;
 use crate::site::{Site, load_site};
-use crate::tools::{Examples, Tools, examples_of, read_operations, read_scalar};
+use crate::tools::{Examples, Tools, examples_of, read_operations, read_scalar, save_wanted};
+use crate::uploads::{UPLOAD, Uploads};
 use crate::values::{VALUES, ValueChange, known_values};
 use crate::watch::{Watch, watch_components};
 use crate::workspace::{Direction, Failure, ItemChange, Outcome, Reason, Session, TextChange, Workspace, revision_in};
@@ -52,6 +53,10 @@ pub struct Options {
     pub assets: Arc<Assets>,
     /// Address of the screen with every project from the one of the editor, if it was opened from there.
     pub home: Option<String>,
+    /// Address of the editor for who is not here. Without it, the server is only for this machine.
+    pub address: Option<String>,
+    /// Where the editor is from the address of the server.
+    pub prefix: String,
 }
 
 const MAX_IMAGE: usize = 30_000_000;
@@ -63,6 +68,7 @@ pub struct Editor {
     tools: Tools,
     workspace: Arc<Workspace>,
     selections: Arc<Selections>,
+    uploads: Arc<Uploads>,
     /// The open windows.
     listeners: Mutex<HashMap<u64, UnboundedSender<Bytes>>>,
     next: AtomicU64,
@@ -188,13 +194,21 @@ impl Editor {
         let scripts = Arc::clone(&options.scripts);
         let workspace = Arc::new(Workspace::new(&directory));
         let selections = Arc::new(Selections::default());
-        let tools = Tools { workspace: Arc::clone(&workspace), output: options.output.clone(), scripts, selections: Some(Arc::clone(&selections)) };
+        let uploads = Arc::new(Uploads::default());
+        let tools = Tools {
+            workspace: Arc::clone(&workspace),
+            output: options.output.clone(),
+            scripts,
+            selections: Some(Arc::clone(&selections)),
+            uploads: Some(Arc::clone(&uploads)),
+        };
         let editor = Arc::new(Self {
             directory,
             options,
             tools,
             workspace,
             selections,
+            uploads,
             listeners: Mutex::default(),
             next: AtomicU64::new(1),
             site: Mutex::default(),
@@ -506,6 +520,24 @@ impl Editor {
         }
     }
 
+    /// Takes a file of an assistant. Its address is what lets it in.
+    pub fn take_upload(&self, request: &Request) -> Answer {
+        let secret = request.path().strip_prefix(UPLOAD).unwrap_or_default();
+        let Some(wanted) = self.uploads.take(secret).filter(|_| request.method == Method::POST) else {
+            return send_error(404, "That address was used, or it expired. Ask for another one with add_file.");
+        };
+        let too_large = format!("A file cannot have more than {} MB.", MAX_IMAGE / 1_000_000);
+        let saved = body_of(request, "application/octet-stream", "The body must be the file, with Content-Type: application/octet-stream.", &too_large)
+            .and_then(|content| save_wanted(&*self.site()?, &wanted, content).map_err(|message| refused(422, &message)));
+        match saved {
+            Ok(url) => send_json(200, &json!({ "url": url })),
+            Err(problem) => {
+                self.uploads.give_back(secret, wanted);
+                Err(problem)
+            }
+        }
+    }
+
     /// Without sessions: each request has all it needs. The state is in the files and in the editor.
     fn answer_mcp(&self, request: &Request) -> Answer {
         if request.method != Method::POST {
@@ -516,6 +548,9 @@ impl Editor {
             return send_error(415, "The body must be JSON.");
         }
         let Some(body) = &request.body else { return send_error(413, "The message is too large.") };
+        let host = request.headers.get(header::HOST).and_then(|host| host.to_str().ok()).unwrap_or_default();
+        let origin = self.options.address.clone().unwrap_or_else(|| format!("http://{host}"));
+        self.uploads.set_address(format!("{origin}/{}", self.options.prefix));
         let Some(answer) = mcp::answer(&self.tools, body) else { return Ok(send(202, Body::empty(), "application/json")) };
         send_json(if answer["error"]["code"] == mcp::PARSE_ERROR { 400 } else { 200 }, &answer)
     }
@@ -526,6 +561,7 @@ pub fn limit_of(path: &str) -> usize {
     match path {
         "/api/images" => MAX_IMAGE,
         "/mcp" => MAX_MESSAGE,
+        path if path.starts_with(UPLOAD) => MAX_IMAGE,
         _ => MAX_BODY,
     }
 }
@@ -538,6 +574,9 @@ impl Service for Editor {
     fn answer(self: Arc<Self>, request: Request) -> Answer {
         if request.path() == "/mcp" {
             return self.answer_mcp(&request);
+        }
+        if request.path().starts_with(UPLOAD) {
+            return self.take_upload(&request);
         }
         match request.method {
             Method::POST => self.change(&request),
