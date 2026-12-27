@@ -46,7 +46,7 @@ const read = (path: string): Promise<string> => readFile(join(directory, path), 
 describe('MCP server', () => {
   it('offers its tools and explains the format', async () => {
     const { tools } = await client.listTools()
-    expect(tools.map(({ name }) => name)).toEqual(['list_components', 'read_component', 'apply_ops', 'read_content', 'set_content', 'set_values', 'screenshot', 'show_images', 'check_accessibility', 'read_exports', 'set_export', 'export'])
+    expect(tools.map(({ name }) => name)).toEqual(['list_components', 'read_component', 'apply_ops', 'read_content', 'set_content', 'read_pending', 'translate', 'add_language', 'make_translatable', 'set_values', 'screenshot', 'show_images', 'check_accessibility', 'read_exports', 'set_export', 'export'])
     expect(client.getInstructions()).toContain('<template each=')
   })
 
@@ -236,10 +236,11 @@ describe('screenshot', () => {
     ] })
     expect(await offered()).toContain('intro: <a-hero hero="{intro}"></a-hero> (also needs url)')
     // A text with markup would be seen as it is written, and one that a language lacks would be nothing.
-    for (const lead of ['  lead: <b>Two</b>\n', '']) {
-      await texts('en', lead)
-      expect((await offered()).filter((line) => line.startsWith('more'))).toEqual([])
-    }
+    await texts('en', '  lead: <b>Two</b>\n')
+    expect((await offered()).filter((line) => line.startsWith('more'))).toEqual([])
+    // What is not translated is shown in the first language.
+    await texts('en', '')
+    expect((await offered()).filter((line) => line.startsWith('more'))).toHaveLength(2)
   })
 
   it('shows the images of the site, to choose one', async () => {

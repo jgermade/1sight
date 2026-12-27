@@ -335,16 +335,101 @@ pub fn replace_value(source: &str, key: &[String], value: &Value) -> Result<Stri
     };
     let expected = with_value(&data, key, value.clone());
     let (before, after) = (&source[..*start], &source[*end..]);
+    // One that is not written yet is next to its sign.
+    let space = if start == end && before.ends_with([':', '-']) { " " } else { "" };
     for text in candidates(value, *style, &source[*start..*end]) {
-        let result = format!("{before}{text}{after}");
-        // Some readers, as the one here, are less strict about how a text without quotes starts.
-        let is_safe = value.as_str() != Some(&text)
-            || !(is_other_in_old_yaml(&text) || text.starts_with([',', '[', ']', '{', '}', '#', '&', '*', '!', '|', '>', '%', '@', '`']));
-        if is_safe && read(&result).is_ok_and(|read| read == expected) {
+        let result = format!("{before}{space}{text}{after}");
+        if is_safe(value, &text) && read(&result).is_ok_and(|read| read == expected) {
             return Ok(result);
         }
     }
     fail(format!("\"{name}\" cannot be changed without changing something else in this file."))
+}
+
+/// Some readers are more strict than the one here about how a text without quotes starts.
+fn is_safe(value: &Value, text: &str) -> bool {
+    value.as_str() != Some(text) || !(is_other_in_old_yaml(text) || text.starts_with([',', '[', ']', '{', '}', '#', '&', '*', '!', '|', '>', '%', '@', '`']))
+}
+
+/// Adds a member at the end of a map, which the file has with one member per line.
+pub fn add_member(source: &str, key: &[String], name: &str, value: &Value) -> Result<String, YamlError> {
+    let (root, data) = read_document(source)?;
+    let mut holder = value_at(&data, key).cloned().unwrap_or_default();
+    let (at, indent) = match node_at(root.as_ref(), key) {
+        // Only comments, at most.
+        None if key.is_empty() => (source.len(), 0),
+        Some(Node { kind: Kind::Scalar(_), .. }) if key.is_empty() && data.is_null() => (source.len(), 0),
+        Some(Node { kind: Kind::Map(members), start, end }) if !members.is_empty() && !source[*start..].starts_with('{') => {
+            let line = source[..*start].rfind('\n').map_or(0, |at| at + 1);
+            let line_end = if source[..*end].ends_with('\n') { *end } else { source[*end..].find('\n').map_or(source.len(), |at| end + at + 1) };
+            (line_end, source[line..*start].chars().count())
+        }
+        _ => return fail(format!("\"{}\" does not have one member per line in this file.", key.join("."))),
+    };
+    let line_break = if source.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut lines = Vec::new();
+    print_member(name, value, indent, "", &mut lines);
+    let before = &source[..at];
+    let start = if before.is_empty() || before.ends_with('\n') { "" } else { line_break };
+    let result = format!("{before}{start}{}{line_break}{}", lines.join(line_break), &source[at..]);
+    if holder.is_null() {
+        holder = Value::Object(Map::new());
+    }
+    if let Some(members) = holder.as_object_mut() {
+        members.insert(name.into(), value.clone());
+    }
+    let expected = if key.is_empty() { holder } else { with_value(&data, key, holder) };
+    if read(&result).is_ok_and(|read| read == expected) {
+        return Ok(result);
+    }
+    fail(format!("\"{name}\" cannot be added without changing something else in this file."))
+}
+
+fn print_member(name: &str, value: &Value, indent: usize, before: &str, lines: &mut Vec<String>) {
+    let is_name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-');
+    let name = if name.starts_with(|c: char| c.is_ascii_alphabetic()) && name.chars().all(is_name) && !is_other_in_old_yaml(name) {
+        name.to_owned()
+    } else {
+        quote(name)
+    };
+    let space = " ".repeat(indent - before.len());
+    match value {
+        Value::Object(members) if !members.is_empty() => {
+            lines.push(format!("{space}{before}{name}:"));
+            members.iter().for_each(|(name, value)| print_member(name, value, indent + 2, "", lines));
+        }
+        Value::Array(items) if !items.is_empty() => {
+            lines.push(format!("{space}{before}{name}:"));
+            items.iter().for_each(|item| print_item(item, indent + 2, lines));
+        }
+        _ => lines.push(format!("{space}{before}{name}:{}", print_scalar(value))),
+    }
+}
+
+fn print_item(item: &Value, indent: usize, lines: &mut Vec<String>) {
+    match item {
+        Value::Object(members) if !members.is_empty() => {
+            for (index, (name, value)) in members.iter().enumerate() {
+                print_member(name, value, indent + 2, if index == 0 { "- " } else { "" }, lines);
+            }
+        }
+        // In JSON, which is YAML too.
+        Value::Array(_) => lines.push(format!("{}- {item}", " ".repeat(indent))),
+        _ => lines.push(format!("{}-{}", " ".repeat(indent), print_scalar(item))),
+    }
+}
+
+/// With the space before it, if it has something.
+fn print_scalar(value: &Value) -> String {
+    if value.is_null() {
+        return String::new();
+    }
+    let is_right = |text: &String| {
+        let line = format!("a: {text}");
+        is_safe(value, text) && read(&line).is_ok_and(|read| read.get("a") == Some(value))
+    };
+    let texts = if value.is_object() || value.is_array() { vec![value.to_string()] } else { candidates(value, ScalarStyle::Plain, "") };
+    texts.into_iter().find(is_right).map_or_else(|| format!(" {value}"), |text| format!(" {text}"))
 }
 
 /// Ways to write a value, starting with the one that it had.
@@ -432,7 +517,7 @@ pub fn replace_item(source: &str, key: &[String], change: ListChange) -> Result<
     fail(format!("\"{name}\" cannot be changed without changing something else in this file."))
 }
 
-fn value_at<'a>(data: &'a Value, key: &[String]) -> Option<&'a Value> {
+pub fn value_at<'a>(data: &'a Value, key: &[String]) -> Option<&'a Value> {
     key.iter().try_fold(data, |value, name| match value {
         Value::Array(items) => items.get(name.parse::<usize>().ok()?),
         _ => value.get(name),

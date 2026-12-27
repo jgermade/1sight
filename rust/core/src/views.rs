@@ -443,6 +443,19 @@ pub fn set_view(text: &str, view: &str, settings: &Map<String, Value>) -> Result
     Ok(text)
 }
 
+/// Gives a new language the addresses of the first one, where each language has its own. `None` if there are none.
+pub fn add_addresses(text: &str, language: &str) -> Option<String> {
+    let mut json = read(text).ok()?;
+    let mut has_changed = false;
+    for view in json.get_mut("views")?.as_object_mut()?.values_mut() {
+        let Some(paths) = view.get_mut("path").and_then(Value::as_object_mut) else { continue };
+        let Some(first) = paths.values().next().cloned().filter(|_| !paths.contains_key(language)) else { continue };
+        paths.insert(language.into(), first);
+        has_changed = true;
+    }
+    has_changed.then(|| print(json))
+}
+
 /// Chooses the first view.
 pub fn set_start(text: &str, view: &str) -> Result<String, String> {
     let json = read(text)?;

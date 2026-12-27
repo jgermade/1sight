@@ -231,7 +231,7 @@ impl Session<'_> {
 }
 
 /// Some JSON with another value for a member of its object, or without it. The rest stays as it is written.
-fn with_member(text: &str, name: &str, value: Option<&str>) -> String {
+pub fn with_member(text: &str, name: &str, value: Option<&str>) -> String {
     let members = members_of(text);
     let entry = value.map(|value| format!("{}: {}", quote(name), value.trim_end().replace('\n', "\n  ")));
     let found = members.iter().position(|member| member.name == name);

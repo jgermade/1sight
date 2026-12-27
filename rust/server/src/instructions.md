@@ -47,6 +47,9 @@ The format:
   { "$content": "components/Hero.yml#buttons.contact" } takes one, a list or an object from its
   files. Read them with read_content and change them with set_content. It also says which components can show
   each part, with the markup: use those before drawing the same with elements, and draw next to them what they do not show.
+- A project with languages has its words in those files, not in the markup: make_translatable takes them out of a component.
+  add_language adds one, read_pending says what it lacks, and translate writes it, all in one call. What is not
+  translated is shown in the first language and is not an error.
 
 Where the code goes is in onesight.json: read_exports says it, with the code that each view asks of the user, and set_export
 changes it. Choose the framework and its shape (components, a web or an application) with the user, not for them.

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use indexmap::{IndexMap, IndexSet};
 use onesight_core::ast::Node;
-use onesight_core::content::{read_fixtures, resolve_fixture};
+use onesight_core::content::{read_content, read_fixtures, resolve_fixture};
 use onesight_core::diagnostics::position_at;
 use onesight_core::fitting::{Data as _, Fitting, OfValues, Shown, Taker, fittings, lacking, takers};
 use onesight_core::json::{print_json, quote};
@@ -17,7 +17,7 @@ use onesight_core::operations::{NewValue, Operation, is_view as is_screen, outli
 use onesight_core::parser::parse;
 use onesight_core::project::{ComponentSource, ProjectSource, project_files};
 use onesight_core::serializer::serialize;
-use onesight_core::tree::{node_at, print_node_path};
+use onesight_core::tree::{NodePath, node_at, print_node_path};
 use onesight_core::types::{print_prop, print_type};
 use onesight_core::validate::{ProjectDiagnostic, validate_project};
 use onesight_core::views::{Flow, Step, VIEWS};
@@ -39,7 +39,7 @@ use crate::selection::{Selection, Selections};
 use crate::settings::SETTINGS;
 use crate::site::{Site, load_site};
 use crate::values::ValueChange;
-use crate::workspace::{Failure, Outcome, Reason, Refusal, Saved, TextChange, Workspace, revision_in};
+use crate::workspace::{Failure, Outcome, Reason, Refusal, Saved, TextChange, Translation, Workspace, revision_in};
 
 const MAX_SHOTS: usize = 8;
 /// In one image, so that each one can still be told apart.
@@ -142,6 +142,32 @@ struct TextArguments {
 }
 
 #[derive(Deserialize)]
+struct PendingArguments {
+    language: String,
+}
+
+#[derive(Deserialize)]
+struct TranslateArguments {
+    language: String,
+    texts: Vec<Translation>,
+}
+
+#[derive(Deserialize)]
+struct LanguageArguments {
+    language: String,
+    #[serde(default)]
+    base: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TranslatableArguments {
+    component: String,
+    revision: String,
+    #[serde(default)]
+    node: NodePath,
+}
+
+#[derive(Deserialize)]
 struct ValuesArguments {
     values: Vec<ValueChange>,
 }
@@ -200,6 +226,10 @@ impl Tools {
             "apply_ops" => read(name, arguments).and_then(|arguments| self.apply_ops(arguments)),
             "read_content" => read(name, arguments).and_then(|arguments| self.read_content(&arguments)),
             "set_content" => read(name, arguments).and_then(|arguments| self.set_content(arguments)),
+            "read_pending" => read(name, arguments).and_then(|arguments| self.read_pending(&arguments)),
+            "translate" => read(name, arguments).and_then(|arguments| self.translate(&arguments)),
+            "add_language" => read(name, arguments).and_then(|arguments| self.add_language(&arguments)),
+            "make_translatable" => read(name, arguments).and_then(|arguments| self.make_translatable(&arguments)),
             "set_values" => read(name, arguments).and_then(|arguments| self.set_values(&arguments)),
             "screenshot" => read(name, arguments).and_then(|arguments| self.screenshot(&arguments)),
             "show_images" => read(name, arguments).and_then(|arguments| self.show_images(&arguments)),
@@ -211,7 +241,7 @@ impl Tools {
             "export" => read(name, arguments).and_then(|arguments| self.export(&arguments)),
             _ => return None,
         };
-        let has_changed = matches!(name, "apply_ops" | "set_values" | "set_content");
+        let has_changed = matches!(name, "apply_ops" | "set_values" | "set_content" | "translate" | "add_language" | "make_translatable");
         let answer = answer.map(|result| if has_changed { self.with_site(result) } else { result });
         Some(answer.unwrap_or_else(|message| ToolResult { content: vec![text_part(&message)], is_error: true }))
     }
@@ -363,6 +393,38 @@ impl Tools {
         let change = TextChange { language, file: file.clone(), key, before: read_scalar(before)?, value: read_scalar(value)? };
         let outcome = self.workspace.enter().apply_texts(&file, &[change]);
         saved(outcome, "It already had that value.")
+    }
+
+    fn read_pending(&self, PendingArguments { language }: &PendingArguments) -> Answer {
+        let Some(content) = load_content(self.workspace.enter().directory).map_err(failed)?.data else { return Err(NO_CONTENT.clone()) };
+        if !content.languages.contains(language) {
+            return Err(format!("\"{language}\" is not a language of the project. There are: {}.", content.languages.join(", ")));
+        }
+        let first = content.languages.first().map(String::as_str);
+        let pending = content.pending.get(language).map(Vec::as_slice).unwrap_or_default();
+        if pending.is_empty() {
+            return text(&["Nothing is pending.".into()]);
+        }
+        let texts = pending.iter().filter_map(|reference| {
+            let value = read_content(reference, Some(&content), first).ok()?;
+            Some(json!({ "file": reference.file, "key": reference.key.join("."), first.unwrap_or("text"): value }).to_string())
+        });
+        text(&[format!("{} texts are not translated.", pending.len()), texts.collect::<Vec<_>>().join("\n")])
+    }
+
+    fn translate(&self, TranslateArguments { language, texts }: &TranslateArguments) -> Answer {
+        if !(1..=200).contains(&texts.len()) {
+            return Err(invalid("translate", "It takes between 1 and 200 texts."));
+        }
+        saved(self.workspace.enter().translate(language, texts), "They already had those texts.")
+    }
+
+    fn add_language(&self, LanguageArguments { language, base }: &LanguageArguments) -> Answer {
+        saved(self.workspace.enter().add_language(language, base.as_deref()), "It was already there.")
+    }
+
+    fn make_translatable(&self, TranslatableArguments { component, revision, node }: &TranslatableArguments) -> Answer {
+        saved(self.workspace.enter().make_translatable(component, Some(revision), node), "It has no texts.")
     }
 
     fn set_values(&self, ValuesArguments { values }: &ValuesArguments) -> Answer {
@@ -762,7 +824,9 @@ fn describe_content(project: &ProjectSource) -> Option<String> {
     let mut files: IndexSet<&str> = content.files.values().flat_map(IndexMap::keys).map(String::as_str).collect();
     files.sort();
     let files = files.into_iter().collect::<Vec<_>>().join(", ");
-    Some(section("texts of the site", &format!("Languages: {}\nFiles, in each language: {files}", content.languages.join(", "))))
+    let mut lines = vec![format!("Languages: {}", content.languages.join(", ")), format!("Files, in each language: {files}")];
+    lines.extend(content.pending.iter().map(|(language, pending)| format!("Not translated to {language}: {}", pending.len())));
+    Some(section("texts of the site", &lines.join("\n")))
 }
 
 fn unknown_component(project: &ProjectSource, name: &str) -> String {

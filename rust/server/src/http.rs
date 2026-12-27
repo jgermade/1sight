@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use axum::body::{Body, Bytes};
 use axum::http::{Method, Response};
+use onesight_core::tree::NodePath;
 use onesight_core::validate::is_view_name;
 use onesight_export::Target;
 use serde::Deserialize;
@@ -95,6 +96,20 @@ struct ChangeBody {
 struct TextsBody {
     component: String,
     changes: Vec<TextChange>,
+}
+
+#[derive(Deserialize)]
+struct LanguageBody {
+    language: String,
+    /// The one that the texts are in, if the project had none.
+    base: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TranslatableBody {
+    component: String,
+    revision: Option<String>,
+    node: NodePath,
 }
 
 #[derive(Deserialize)]
@@ -334,6 +349,14 @@ impl Editor {
                     change.value = read_scalar(change.value.take()).map_err(|error| refused(400, &error))?;
                 }
                 self.save(&component, |session| session.apply_texts(&component, &changes))
+            }
+            "/api/language" => {
+                let LanguageBody { language, base } = read_json(request)?;
+                self.save(&language, |session| session.add_language(&language, base.as_deref()))
+            }
+            "/api/translatable" => {
+                let TranslatableBody { component, revision, node } = read_json(request)?;
+                self.save(&component, |session| session.make_translatable(&component, revision.as_deref(), &node))
             }
             "/api/item" => {
                 let ItemBody { component, item } = read_json(request)?;
