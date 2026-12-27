@@ -16,7 +16,7 @@ use crate::exports::{export_to_site, problem_with};
 use crate::files::{Texts, load_layers, load_project, write};
 use crate::paths::{children, read_optional, relative, resolve};
 use crate::settings::{ExportSettings, Render, SETTINGS, Shape, check_export, load_settings};
-use crate::workspace::{Outcome, Reason, Session, refuse};
+use crate::workspace::{Outcome, Reason, Saved, Session, refuse};
 
 /// What a change of the exports is called in the history.
 pub const EXPORTS: &str = "the exports";
@@ -184,7 +184,6 @@ impl Session<'_> {
         if let Some(problem) = loaded.problems.first() {
             return refuse(Reason::Invalid, &project, problem);
         }
-        let text = read_optional(&self.directory.join(SETTINGS)).ok().flatten();
         let mut exports = written_exports(self.directory)?;
         let name = serde_json::to_value(target).map_err(io::Error::other)?;
         let name = name.as_str().unwrap_or_default().to_owned();
@@ -213,13 +212,22 @@ impl Session<'_> {
             return refuse(Reason::Missing, &project, format!("{} is not exported.", pascal_case(&name)));
         }
         let value = (!exports.is_empty()).then(|| print_json(&Value::Object(exports)));
-        let changed = with_member(text.as_deref().filter(|text| !text.trim().is_empty()).unwrap_or("{}\n"), "export", value.as_deref());
+        self.save_setting(project, EXPORTS, "export", value.as_deref())
+    }
+
+    /// Writes one key of `onesight.json`, or takes it away. The rest of the file stays as it is. `step` is its name in the history.
+    pub fn save_setting(&mut self, project: ProjectSource, step: &str, key: &str, value: Option<&str>) -> Outcome {
+        let text = read_optional(&self.directory.join(SETTINGS)).ok().flatten();
+        if value.is_none() && text.is_none() {
+            return Ok(Saved { project, files: Vec::new() });
+        }
+        let changed = with_member(text.as_deref().filter(|text| !text.trim().is_empty()).unwrap_or("{}\n"), key, value);
         // It is written by hand, so it is read again before it is saved.
         if serde_json::from_str::<Value>(&changed).is_err() {
-            return refuse(Reason::Invalid, &project, format!("{SETTINGS} could not be changed. Write \"export\" in it by hand."));
+            return refuse(Reason::Invalid, &project, format!("{SETTINGS} could not be changed. Write \"{key}\" in it by hand."));
         }
         let before = Texts::from([(SETTINGS.into(), text)]);
-        self.save_texts(project, EXPORTS, &before, Texts::from([(SETTINGS.into(), Some(changed))]), None)
+        self.save_texts(project, step, &before, Texts::from([(SETTINGS.into(), Some(changed))]), None)
     }
 
     /// Writes the start of the code of a view, or of all of them, and gives its path. It never writes over anything.

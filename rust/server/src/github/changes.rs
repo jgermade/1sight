@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use super::{Client, Failure, failure, is_branch};
 use crate::exports::{PAGE, code_of, is_of, is_own, page_after, views_with_code};
 use crate::files::load_layers;
+use crate::fonts::{FONT_SHEET, FontSheet, font_sheet};
 use crate::integration::first_code;
 use crate::paths::{decode, descendants, encode_path, relative, resolve};
 use crate::settings::{ExportSettings, Render, Shape, load_settings};
@@ -76,6 +77,7 @@ pub struct Design {
     /// The files that the site serves, by their path from its directory. The ones of the brand are in `@brand`, which is their address.
     files: Vec<(String, PathBuf)>,
     exports: IndexMap<Target, ExportSettings>,
+    fonts: Option<FontSheet>,
     directory: PathBuf,
 }
 
@@ -97,7 +99,7 @@ impl Design {
         let place = Place::usual(target);
         let output = settings.to.as_ref().map(|to| resolve(&self.directory, to));
         let read = |name: &str| output.as_ref().and_then(|output| std::fs::read_to_string(output.join(name)).ok());
-        let mut whole = whole_of(self, &place, target, settings, read, None).map_err(|failure| failure.message)?;
+        let mut whole = whole_of(self, &place, target, settings, read, &Now::default()).map_err(|failure| failure.message)?;
         for name in views_with_code(&self.project, read) {
             let name = if name.contains('.') { name } else { format!("{name}/{name}.code.ts") };
             whole.files.extend(read(&name).map(|text| (format!("{}/{name}", place.to), text.into_bytes())));
@@ -125,8 +127,9 @@ pub fn read_design(directory: &Path) -> io::Result<std::result::Result<Design, S
         let found = descendants(&base)?.into_iter().filter(|file| file.is_file && is_shown(&file.name));
         files.extend(found.map(|file| (format!("{address}{}", relative(&base, &file.path)), file.path)));
     }
-    let exports = load_settings(directory)?.settings.export;
-    Ok(Ok(Design { source, project, files, exports, directory: directory.into() }))
+    let settings = load_settings(directory)?.settings;
+    let fonts = font_sheet(directory, &settings.fonts)?;
+    Ok(Ok(Design { source, project, files, exports: settings.export, fonts, directory: directory.into() }))
 }
 
 /// A branch of a repository, with the hash of each file.
@@ -188,17 +191,21 @@ struct Whole {
     warnings: Vec<String>,
 }
 
-/// `read` gives the code that the user wrote, by its path from the one of the export, and `page` is what the page of the views has now.
-fn whole_of(
-    design: &Design,
-    place: &Place,
-    target: Target,
-    settings: &ExportSettings,
-    read: impl Fn(&str) -> Option<String>,
-    page: Option<&str>,
-) -> Result<Whole> {
+/// What a site has where 1sight writes a file that can be of the user.
+#[derive(Default)]
+struct Now {
+    /// The page of the views.
+    page: Option<String>,
+    fonts: Option<Vec<u8>>,
+}
+
+/// `read` gives the code that the user wrote, by its path from the one of the export.
+fn whole_of(design: &Design, place: &Place, target: Target, settings: &ExportSettings, read: impl Fn(&str) -> Option<String>, now: &Now) -> Result<Whole> {
     let with_code = views_with_code(&design.project, read);
-    let code = code_of(target, settings, &design.project, &design.source, &with_code).map_err(|error| failure(error.to_string()))?;
+    let mut code = code_of(target, settings, &design.project, &design.source, &with_code).map_err(|error| failure(error.to_string()))?;
+    if let Some(fonts) = &design.fonts {
+        fonts.add_to(&mut code, now.fonts.as_deref());
+    }
     let (mut files, mut warnings): (IndexMap<String, Vec<u8>>, _) = (IndexMap::new(), code.warnings);
     for (name, path) in &design.files {
         let is_used =
@@ -209,7 +216,7 @@ fn whole_of(
     }
     if let Some(pages) = place.pages.as_ref().filter(|_| settings.shape == Shape::Web) {
         let design = relative(&Path::new("/").join(pages), &Path::new("/").join(&place.to));
-        match page_after(page, &design, settings.render == Render::Server) {
+        match page_after(now.page.as_deref(), &design, settings.render == Render::Server) {
             Ok(Some(text)) => drop(files.insert(format!("{pages}/{PAGE}"), text.into_bytes())),
             Ok(None) => {}
             Err(warning) => warnings.push(warning),
@@ -236,7 +243,8 @@ fn changes_for(design: &Design, place: &Place, target: Target, settings: &Export
     // What the user wrote for the views changes what is exported.
     let written = code_in(place, branch)?;
     let page = place.pages.as_ref().map(|pages| branch.text(&format!("{pages}/{PAGE}"))).transpose()?.flatten();
-    let Whole { files: mut wanted, warnings } = whole_of(design, place, target, settings, |file| written.get(file).cloned(), page.as_deref())?;
+    let now = Now { page, fonts: branch.content(&format!("{to}/{FONT_SHEET}"))? };
+    let Whole { files: mut wanted, warnings } = whole_of(design, place, target, settings, |file| written.get(file).cloned(), &now)?;
     let mut changes = Changes { warnings, ..Changes::default() };
     for name in started.iter().filter(|name| !written.contains_key(*name)) {
         let view = name.split_once('/').map(|(view, _)| view);

@@ -144,7 +144,7 @@ rust/target/release/onesight ~/designs --serve --url https://design.example.com
 In the code and in the MCP tools, `project` is what the core works with: one app with what it takes from its brand.
 
 To see components as they will look in a site, put an `onesight.json` in the components
-directory. All of it is optional, and nothing in it is exported:
+directory. All of it is optional, and only the fonts in it are exported:
 
 ```json
 { "public": "../public", "styles": ["../src/styles/global.css"], "margin": 0 }
@@ -155,6 +155,11 @@ directory. All of it is optional, and nothing in it is exported:
 - `styles`: global stylesheets, in order. `@import` also finds installed packages. Only
   plain CSS: nothing is compiled.
 - `margin`: pixels around the component. 0 for sections as wide as the page.
+- `fonts`: the fonts of the design, by family, each one with its files:
+  `{ "Inter": [{ "src": "/fonts/inter-latin.woff2", "weight": "100 900", "unicodeRange": "U+0000-00FF" }] }`. Only `src` is needed, an address in `public`, and there are
+  also `style`, `stretch` and `display`. 1sight checks each field and writes the `@font-face` (`rust/server/src/fonts.rs`), after the `styles`. Files for several
+  alphabets need the same weight, style and stretch, or browsers use only one of them. The exported code has them
+  in `fonts.css`, next to the components, and the site has to import it once. A `fonts.css` of the user is not changed.
 - `content`: the YAML files with the texts, one directory per language, as in
   `{ "path": "../src/messages/{language}", "languages": ["es", "en"] }`. The first language
   is the default. Fixtures take texts from there: see `docs/format.md`. A double click on
@@ -304,7 +309,8 @@ version of a file of code, once. While it keeps the comment of its first line, t
 In the MCP server, `read_content` also says which components of the project can show each part of the texts, with the same rules as the editor
 (`rust/core/src/fitting.rs`). `read_exports` says what "Export" and "Integration" do and `set_export` changes it, with the same checks. A change can be undone in the editor. Starting a file of code is only in the editor.
 `add_file` brings an image, a font, a video or a sound. A message is small, so it gives an address (`rust/server/src/uploads.rs`) to send the file with `curl`: it is for one
-file, for ten minutes, and it is the only thing that `--serve` takes without a session or a token.
+file, for ten minutes, and it is the only thing that `--serve` takes without a session or a token. A token there is not read, because some programs send it to every address.
+`read_site` gives the fonts and the margin, and `set_font` and `set_margin` change them in `onesight.json`. A change can be undone in the editor, which has no panel for them yet.
 
 "Data" in the inspector says where what an element shows comes from: a text, an attribute, a list to repeat or a condition
 is connected to a property, to a text of the site or to something new, which is created with its type and its example.

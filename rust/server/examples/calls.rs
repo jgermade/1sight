@@ -9,6 +9,7 @@ use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -30,6 +31,7 @@ use onesight_server::mcp;
 use onesight_server::names::{NameChange, uses_of};
 use onesight_server::site::{Site, load_site};
 use onesight_server::tools::Tools;
+use onesight_server::uploads::LASTS;
 use onesight_server::values::{Sources, ValueChange, known_values};
 use onesight_server::workspace::{Direction, Failure, Outcome, Session, Workspace, revision_of};
 use onesight_server::yaml::{self, replace_item, replace_value};
@@ -195,8 +197,16 @@ impl Calls {
             "startHttp" | "startHome" => {
                 let (directory, port) = (path()?, given.get::<u16>(1)?);
                 let assets = Arc::new(load_assets(given.get::<Option<PathBuf>>(2)?.as_deref())?);
-                let options =
-                    Options { output: None, scripts: scripts_of(given.get(3)?), assets, home: None, address: None, prefix: String::new(), publisher: None };
+                let options = Options {
+                    output: None,
+                    scripts: scripts_of(given.get(3)?),
+                    assets,
+                    home: None,
+                    address: None,
+                    prefix: String::new(),
+                    publisher: None,
+                    uploads_last: LASTS,
+                };
                 let server = handle.block_on(async {
                     let listener = listen(port).await?;
                     if name == "startHttp" { start_http(&directory, listener, options).await } else { start_home(&directory, listener, options).await }
@@ -206,8 +216,18 @@ impl Calls {
                 json!({ "id": id, "url": url })
             }
             "startServer" => {
+                let uploads_last = given.get::<Option<u64>>(4)?.map_or(LASTS, Duration::from_millis);
                 let assets = Arc::new(load_assets(given.get::<Option<PathBuf>>(3)?.as_deref())?);
-                let options = Options { output: None, scripts: scripts_of(None), assets, home: None, address: None, prefix: String::new(), publisher: None };
+                let options = Options {
+                    output: None,
+                    scripts: scripts_of(None),
+                    assets,
+                    home: None,
+                    address: None,
+                    prefix: String::new(),
+                    publisher: None,
+                    uploads_last,
+                };
                 let url = Url::parse(&given.get::<String>(1)?).map_err(std::io::Error::other)?;
                 let (directory, port) = (path()?, given.get(2)?);
                 let (server, code) = handle.block_on(async { start_server(&directory, listen(port).await?, url, options).await })?;

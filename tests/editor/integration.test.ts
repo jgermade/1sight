@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
@@ -116,6 +116,39 @@ it('changes where the code goes, says why it cannot, and goes back', async () =>
   await page.getByRole('button', { name: 'Undo' }).click()
   await astro.waitFor()
   expect(await settings()).toMatchObject({ export: { astro: { as: 'web' } } })
+})
+
+it('shows at once the font and the margin that an assistant sets, and undoes them', async () => {
+  const set = async (name: string, args: object): Promise<string> => {
+    const answer = await fetch(`${running.url}mcp`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    })
+    return (await answer.json()).result.content[0].text
+  }
+  await mkdir(join(site, 'public/fonts'), { recursive: true })
+  await copyFile(new URL('../../node_modules/@fontsource-variable/onest/files/onest-latin-wght-normal.woff2', import.meta.url), join(site, 'public/fonts/brand.woff2'))
+  await write('design/onesight.json', '{ "public": "../public" }\n')
+  await write('design/about/about.css', 'h1 { font-family: "Brand Sans" }\n')
+  await page.goto(`${running.url}#about`)
+  await page.reload()
+  const canvas = page.frameLocator('iframe[title="Preview"]')
+  const title = canvas.getByRole('heading', { name: 'About' })
+  await title.waitFor()
+  const fonts = () => title.evaluate((node) => [...node.ownerDocument.fonts].map(({ family, status }) => `${family.replaceAll('"', '')} ${status}`))
+  const left = () => canvas.locator('main').evaluate((node) => node.getBoundingClientRect().left)
+  const usual = await left()
+  expect(await fonts()).toEqual([])
+  expect(await set('set_font', { family: 'Brand Sans', files: [{ src: '/fonts/brand.woff2', weight: '100 900' }] })).toBe('Saved: onesight.json')
+  await expect.poll(fonts).toEqual(['Brand Sans loaded'])
+  await set('set_margin', { margin: 0 })
+  await expect.poll(left).toBe(0)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(left).toBe(usual)
+  await expect.poll(fonts).toEqual(['Brand Sans loaded'])
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(fonts).toEqual([])
+  expect(await settings()).toEqual({ public: '../public' })
 })
 
 it('shows what an assistant changes in the exports, and undoes it', async () => {

@@ -1109,6 +1109,135 @@
     }
   },
   {
+    "name": "read_site",
+    "title": "Read the fonts and the margin",
+    "description": "Get the fonts that the design declares, with the files of each family, and the margin around the components. Also the fonts of the styles of the site, and the files of fonts that nothing declares yet.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_font",
+    "title": "Declare a font",
+    "description": "Declare a family of fonts, change its files, or take it away, so that font-family can name it in any component. The files replace the ones that the family had, so call read_site first. They have to be in the site already: bring them with add_file. Taking a family away does not delete them. The exported code has them in fonts.css, which the site has to import once: say it to the user.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "family": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The name for font-family, such as \"Inter\"."
+        },
+        "files": {
+          "description": "null takes the family away. Several files are for its weights, its styles or its alphabets.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "properties": {
+              "src": {
+                "type": "string",
+                "description": "The address that add_file gave, such as \"/fonts/inter-latin.woff2\". Not of another site."
+              },
+              "weight": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "description": "\"400\", or a range for a variable font, such as \"100 900\". 400 if omitted, also for a variable one."
+              },
+              "style": {
+                "type": "string",
+                "description": "\"normal\" if omitted, \"italic\", or \"oblique\" with one or two angles, such as \"oblique 0deg 10deg\"."
+              },
+              "stretch": {
+                "type": "string",
+                "description": "The width: \"75%\", a range for a variable font, such as \"62% 125%\", or a word such as \"condensed\"."
+              },
+              "display": {
+                "type": "string",
+                "enum": [
+                  "auto",
+                  "block",
+                  "swap",
+                  "fallback",
+                  "optional"
+                ],
+                "description": "What is shown while it loads."
+              },
+              "unicodeRange": {
+                "type": "string",
+                "description": "The characters that the file is for, such as \"U+0000-00FF, U+0131\". Give it when a family comes in a file for each alphabet. Those files need the same weight, style and stretch, or the browser uses only one of them."
+              }
+            },
+            "required": [
+              "src"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "family",
+        "files"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
+    "name": "set_margin",
+    "title": "Change the margin",
+    "description": "Change the space that the canvas and the screenshots leave around a component. 0 is for the views and the sections that are as wide as the page. It is only for the design, and is not exported.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "margin": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 200,
+          "description": "In pixels. null leaves the usual space."
+        }
+      },
+      "required": [
+        "margin"
+      ],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "openWorldHint": false
+    },
+    "execution": {
+      "taskSupport": "forbidden"
+    }
+  },
+  {
     "name": "read_exports",
     "title": "See where the code goes",
     "description": "Get what onesight.json exports to the site, what is lost or missing in each framework, and which code each view asks of the user, with its file. It writes the export first, so that it is up to date.",

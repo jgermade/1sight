@@ -120,6 +120,28 @@ it('asks for a pull request with the code and the images that it uses', async ()
   expect(github.pulls).toHaveLength(1)
 })
 
+it('takes the fonts with the code, and leaves the style sheet of the user', async () => {
+  const ana = await setUp()
+  github.commit('main', { 'README.md': 'site' })
+  const settings = { public: 'public', export: { react: {} } }
+  await put(`${WEB}/onesight.json`, JSON.stringify({ ...settings, fonts: { Brand: [{ src: '/fonts/a.woff2' }] } }))
+  await put(`${WEB}/public/fonts/a.woff2`, Buffer.from([0x77, 0x4f, 0x46, 0x32, 0, 255]))
+  await ana.ask(API, withToken)
+  await ana.ask(`${API}/publish`, {})
+  const ours = '1sight/acme-web'
+  expect(github.files(ours)).toEqual(expect.arrayContaining(['public/fonts/a.woff2', 'src/design/fonts.css']))
+  expect(github.read(ours, 'src/design/fonts.css')).toContain('font-family: "Brand"')
+  expect(github.pulls[0]).toMatchObject({ body: expect.stringContaining('Import fonts.css once in the site.') })
+  // Without fonts, the style sheet goes. Their files stay, as the images do: they can be of the site too.
+  await put(`${WEB}/onesight.json`, JSON.stringify(settings))
+  expect((await ana.ask(`${API}/publish`, {})).json).toMatchObject({ deleted: 1 })
+  expect(github.files(ours)).toContain('public/fonts/a.woff2')
+  github.commit(ours, { 'src/design/fonts.css': '/* mine */' })
+  await put(`${WEB}/onesight.json`, JSON.stringify({ ...settings, fonts: { Brand: [{ src: '/fonts/a.woff2' }] } }))
+  await ana.ask(`${API}/publish`, {})
+  expect(github.read(ours, 'src/design/fonts.css')).toBe('/* mine */')
+})
+
 it('starts another one when the last one was merged', async () => {
   const ana = await setUp()
   await ana.ask(API, withToken)

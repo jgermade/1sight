@@ -22,7 +22,7 @@ const OTHERS: [&str; 7] = [".woff2", ".woff", ".ttf", ".otf", ".mp4", ".webm", "
 const MAX_IMAGES: usize = 2000;
 
 /// Whether a file starts as the ones of its kind.
-fn is_kind(kind: &str, content: &[u8]) -> bool {
+pub fn is_kind(kind: &str, content: &[u8]) -> bool {
     static SVG: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)^\u{FEFF}?\s*(?:<\?xml[^>]*>\s*)?(?:<!--(?s:.*?)-->\s*|<!DOCTYPE[^>]*>\s*)*<svg[\s/>]").expect("the pattern is written here")
     });

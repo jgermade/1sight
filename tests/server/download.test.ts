@@ -50,6 +50,17 @@ it('gives an export with all that a site needs', async () => {
   expect(read('src/design/home/home.code.ts').toString()).toContain('Mine')
 })
 
+it('has the fonts of the design, with their files', async () => {
+  const font = Buffer.from([0x77, 0x4f, 0x46, 0x32, 0, 255])
+  await put('site/public/fonts/a b.woff2', font)
+  await put('site/public/fonts/unused.woff2', font)
+  await put('site/design/onesight.json', '{ "public": "../public", "export": { "vue": {} }, "fonts": { "Brand": [{ "src": "/fonts/a b.woff2" }] } }')
+  const { files, read } = await unzip('vue')
+  expect(files.filter((path) => path.includes('font'))).toEqual(['public/fonts/a b.woff2', 'src/design/fonts.css'])
+  expect(read('public/fonts/a b.woff2').equals(font)).toBe(true)
+  expect(read('src/design/fonts.css').toString()).toContain('src: url("/fonts/a%20b.woff2")')
+})
+
 it('does not need a directory, and says what is wrong', async () => {
   expect((await unzip('vue')).files).toContain('src/design/home/home.vue')
   expect((await download('cobol')).status).toBe(400)

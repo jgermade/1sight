@@ -372,15 +372,8 @@ impl FirstScreen {
 impl Service for FirstScreen {
     fn answer(self: Arc<Self>, request: Request) -> Answer {
         let Some(accounts) = &self.accounts else { return self.answer_as(request, None) };
-        // A token is only for the MCP server of the apps of its project.
-        if request.headers.contains_key(header::AUTHORIZATION) {
-            let asked = split_address(request.path()).filter(|(_, rest)| *rest == "/mcp").and_then(|(path, _)| decode(path));
-            let given = accounts.identify_token(&request)?;
-            let (Some(path), Some((who, project))) = (asked, given) else { return send_error(401, "The token is not right.") };
-            let is_of_it = self.find(&path)?.is_some_and(|entry| entry.project == project);
-            return if is_of_it { self.answer_as(request, Some(&who)) } else { Ok(not_found()) };
-        }
-        // Only an editor that is open can have given it, so nobody makes others open.
+        // Only an editor that is open can have given it, so nobody makes others open. Its secret is all that counts:
+        // some programs send a token to every address of a server, and here it is not read.
         let sent = split_address(request.path()).filter(|(_, rest)| rest.starts_with(UPLOAD)).map(|(path, rest)| (decode(path), String::from(rest)));
         if let Some((path, rest)) = sent {
             let opened = path.and_then(|path| lock(&self.editors).get(&path).cloned());
@@ -388,6 +381,14 @@ impl Service for FirstScreen {
             let mut request = request;
             request.url.set_path(&rest);
             return opened.editor.take_upload(&request);
+        }
+        // A token is only for the MCP server of the apps of its project.
+        if request.headers.contains_key(header::AUTHORIZATION) {
+            let asked = split_address(request.path()).filter(|(_, rest)| *rest == "/mcp").and_then(|(path, _)| decode(path));
+            let given = accounts.identify_token(&request)?;
+            let (Some(path), Some((who, project))) = (asked, given) else { return send_error(401, "The token is not right.") };
+            let is_of_it = self.find(&path)?.is_some_and(|entry| entry.project == project);
+            return if is_of_it { self.answer_as(request, Some(&who)) } else { Ok(not_found()) };
         }
         let who = self.identify(accounts, &request)?;
         self.answer_as(request, Some(&who))

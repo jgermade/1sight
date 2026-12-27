@@ -59,6 +59,8 @@ If there is a get_selection tool, the user works in an editor next to you: call 
 "this" without naming it.
 
 To use an image of the site, look at them with show_images. To bring one, or a font or a video, use add_file: do not point to other sites.
+A font does nothing until it is declared: after its add_file, call set_font with its family and its address, and then use the family in font-family. Never write
+@font-face in the CSS of a component. read_site says which fonts and which margin there are, and set_margin changes the space around a component.
 After changing how something looks, check it with screenshot. Before you finish a component, run
 check_accessibility and fix what it finds.
 

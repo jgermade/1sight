@@ -103,7 +103,7 @@ A proxy has to let through images of up to 30 MB: in nginx, `client_max_body_siz
 
 ### To GitHub
 
-In **Export**, choose the framework and connect the app with the repository of its site. **Publish**, which is also in the bar, opens a pull request with the code and the images that it
+In **Export**, choose the framework and connect the app with the repository of its site. **Publish**, which is also in the bar, opens a pull request with the code, the images and the fonts that it
 uses, and the next times it adds the changes to the same one while it is open. The design stays in the server. Without GitHub, **Download .zip** has the same.
 There are two ways to enter in GitHub:
 

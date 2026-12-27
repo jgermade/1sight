@@ -12,7 +12,7 @@ let folder: string
 let port: number
 let server: RunningServer & { readonly code: string | null }
 const box = new MailBox()
-const start = async () => { server = await startServer(join(folder, 'all'), port, join(folder, 'editor')) }
+const start = async (uploadsLast?: number) => { server = await startServer(join(folder, 'all'), port, join(folder, 'editor'), uploadsLast) }
 const put = async (path: string, text: string): Promise<void> => {
   await mkdir(dirname(join(folder, path)), { recursive: true })
   await writeFile(join(folder, path), text)
@@ -254,6 +254,58 @@ it('takes the files that an assistant sends, each in its own address', async () 
   expect((await post(address.replace('acme', 'other'), 'wOF2'))[0]).toBe(404)
   expect(await add({ name: 'page.html', content: '<html></html>' })).toContain('is not an image that a page can show')
   expect(await add({ name: 'logo.svg', content: '<svg xmlns="http://www.w3.org/2000/svg"/>' })).toContain('/images/logo.svg')
+})
+
+it('takes a file with any token or none, because only its address counts', async () => {
+  const ana = await setUp()
+  const { json: { token } } = await ana.ask('api/account/tokens', { name: 'Claude', project: 'acme' })
+  const mine = { Authorization: `Bearer ${token}` }
+  const address = async (): Promise<string> => {
+    const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'add_file', arguments: { name: 'a.woff2' } } }
+    const { json } = await new Person('').ask('acme/apps/web/-/mcp', message, mine)
+    return /'(http[^']+)'/.exec(json.result.content[0].text)![1]!
+  }
+  const send = async (to: string, headers: Record<string, string>, method = 'POST'): Promise<number> => {
+    const body = method === 'POST' ? { body: `wOF2 ${to}` } : {}
+    return (await fetch(to, { method, headers: { 'Content-Type': 'application/octet-stream', ...headers }, ...body })).status
+  }
+  for (const headers of [{}, mine, { Authorization: 'Bearer onesight_invented' }, { Authorization: 'Basic YTpi' }]) {
+    const to = await address()
+    // Asking for it is not sending it, and does not use it.
+    expect(await send(to, headers, 'GET')).toBe(404)
+    expect(await send(to, headers)).toBe(200)
+    expect(await send(to, headers)).toBe(404)
+  }
+  // The token gives nothing there, nor out of the MCP server.
+  const to = await address()
+  expect(await send(to.replace(/[^/]+$/, 'other'), mine)).toBe(404)
+  expect(await send(to.replace('acme/apps/web', 'acme/brands/main'), mine)).toBe(404)
+  for (const path of ['acme/apps/web/-/api/project', 'acme/apps/web/-/api/images', 'acme/apps/web/-/uploads/x', 'api/home', '']) {
+    expect(await send(server.url + path, mine)).toBe(401)
+  }
+  await server.close()
+  await start(300)
+  const late = await address()
+  await new Promise((done) => setTimeout(done, 400))
+  expect(await send(late, mine)).toBe(404)
+})
+
+it('lets only who can change an app declare its fonts', async () => {
+  const ana = await setUp()
+  const leo = await invite(ana, 'leo@example.com', 'acme', 'editor')
+  const { json: { token } } = await leo.ask('api/account/tokens', { name: 'Claude', project: 'acme' })
+  const change = async (path: string): Promise<number> => {
+    const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'set_margin', arguments: { margin: 0 } } }
+    return new Person('').status(`${path}/-/mcp`, message, { Authorization: `Bearer ${token}` })
+  }
+  const settings = (path: string): Promise<string> => readFile(join(folder, 'all', path, 'onesight.json'), 'utf8')
+  expect([await change('acme/apps/web'), await change('other/apps/web')]).toEqual([200, 404])
+  expect(JSON.parse(await settings('acme/apps/web'))).toEqual({ public: 'public', margin: 0 })
+  expect(await settings('other/apps/web')).toBe('{ "public": "public" }')
+  await writeFile(join(folder, 'all/acme/apps/web/onesight.json'), '{}')
+  await ana.ask('api/people', { project: 'acme', email: leo.email, role: null })
+  expect(await change('acme/apps/web')).toBe(404)
+  expect(await settings('acme/apps/web')).toBe('{}')
 })
 
 it('is managed by its administrators', async () => {
