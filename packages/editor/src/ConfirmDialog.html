@@ -4,7 +4,7 @@
 
   const { ask } = await import('./api')
   const CloseButton = await import('./CloseButton.html')
-  const { openDialog } = await import('./dialog')
+  const { openDialog, openSheet } = await import('./dialog')
   const { HAS_PASSKEYS, confirmWithPasskey } = await import('./passkeys')
 
   const ways = asked.ways.filter((way) => way === 'email' || HAS_PASSKEYS)
@@ -24,9 +24,10 @@
       isBusy = false
     }
   }
+  const close = (): void => ($self('dialog') as HTMLDialogElement).close()
   const finish = (): void => {
     isConfirmed = true
-    ;($self('dialog') as HTMLDialogElement).close()
+    close()
   }
   const usePasskey = () => attempt(async () => {
     if (await confirmWithPasskey(asked.id)) finish()
@@ -44,9 +45,14 @@
   })
 
   await $mounted()
-  openDialog($self('dialog'), () => answer(isConfirmed))
+  const dialog = $self('dialog') as HTMLDialogElement
+  const parent = dialog.parentElement?.closest('dialog')
+  if (parent) openSheet(dialog, parent, () => answer(isConfirmed))
+  else openDialog(dialog, () => answer(isConfirmed))
+  dialog.querySelector<HTMLElement>('.action')?.focus()
 </script>
 
+<div class="veil" @click="close()"></div>
 <dialog class="window small" aria-label="Confirm that it is you">
   <header>
     <h2>Confirm that it is you</h2>

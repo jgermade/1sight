@@ -787,6 +787,7 @@ a.home-link:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
 .window { --window-top: clamp(16px, 10dvh, 96px); box-sizing: border-box; width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - var(--window-top) - 16px); margin: var(--window-top) auto auto; padding: 0 24px 24px; overflow: auto; border: 0; border-radius: 16px; background: var(--panel); color: var(--text); box-shadow: 0 12px 48px rgb(0 0 0 / 0.35); }
 .window::backdrop { background: rgb(24 24 24 / 0.45); }
 .window > header { position: sticky; z-index: 1; top: 0; display: flex; box-sizing: border-box; flex: none; align-items: center; gap: 8px; height: 64px; margin: 0 -24px 4px; padding: 0 16px 0 24px; border-radius: 16px 16px 0 0; background: var(--panel); }
+.window > header > span { display: flex; flex: none; align-items: center; gap: 8px; }
 .window > header h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .window, .window::backdrop { opacity: 0; transition: opacity 0.16s ease-out, translate 0.16s ease-out, scale 0.16s ease-out, display 0.16s allow-discrete, overlay 0.16s allow-discrete; }
 .window { translate: 0 -10px; scale: 0.98; }
@@ -795,6 +796,17 @@ a.home-link:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
 @media (prefers-reduced-motion: reduce) { .window, .window::backdrop { transition: none; } }
 .closes { display: grid; flex: none; width: 32px; height: 32px; padding: 0; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
 .closes:hover { background: var(--surface); color: var(--text); }
+.veil { display: none; }
+/* A dialog inside another one: it comes down from its header, and covers only what is under it. It takes no room there. */
+.over-dialog { position: sticky; z-index: 1; top: 64px; height: 0; margin: -4px -24px 0; }
+.window:has(> .over-dialog) { overflow: hidden; min-height: min(400px, calc(100dvh - var(--window-top) - 16px)); }
+.window:has(> .over-dialog) > header { z-index: 2; }
+.over-dialog > .veil { position: absolute; inset: 0 0 auto; display: block; height: 100dvh; background: rgb(24 24 24 / 0.45); transition: opacity 0.16s ease-out; }
+.over-dialog:not(:has(> [open])) > .veil { opacity: 0; }
+@starting-style { .over-dialog > .veil { opacity: 0; } }
+.over-dialog > .window { position: absolute; top: 0; width: min(380px, calc(100% - 48px)); max-height: none; margin: 0 auto; border-radius: 0 0 16px 16px; }
+.over-dialog > .window > header { border-radius: 0; }
+.over-dialog > .window h2 { font-size: 15px; }
 .window h2 { font-size: 18px; }
 .window h3 { margin: 24px 0 4px; font-size: 14px; }
 .window .hint { margin: 0 0 10px; }

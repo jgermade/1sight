@@ -7,10 +7,15 @@ export function leftOut(response: Response): boolean {
 /** What an administrator has to confirm. */
 export interface Asked { readonly id: string; readonly what: string; readonly ways: readonly ('passkey' | 'email')[] }
 
-/** Whether they did, in a dialog over what there is. */
+/** Whether they did, in the dialog that is open, or in one of its own. */
 async function confirms(asked: Asked): Promise<boolean> {
   const ConfirmDialog = await import('./ConfirmDialog.html')
-  const place = document.body.appendChild(document.createElement('div'))
+  const place = document.createElement('div')
+  const header = document.querySelector('dialog[open] > header')
+  if (header) {
+    place.className = 'over-dialog'
+    header.after(place)
+  } else document.body.append(place)
   const isConfirmed = await new Promise<boolean>((answer) => { ConfirmDialog.default.mount(place, { asked, answer }) })
   place.remove()
   return isConfirmed

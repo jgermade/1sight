@@ -45,10 +45,25 @@ it('is updated by an administrator who confirms it', async () => {
   await update.click()
   const dialog = page.getByRole('dialog', { name: 'Confirm that it is you' })
   await dialog.getByText('Update 1sight to 999.0.0').waitFor()
+  // It is inside the other, whose header is still there, and what it covers cannot be used.
+  const server = page.getByRole('dialog', { name: 'Server' })
+  expect(await server.locator('dialog').count()).toBe(1)
+  const isCovered = () => server.getByLabel('Accounts', { exact: true }).evaluate((list) => list.closest('[inert]') !== null)
+  expect(await isCovered()).toBe(true)
   // Closing it is to say no, and it leaves the other dialog.
-  await dialog.getByRole('button', { name: 'Close' }).click()
-  await panel.getByText('It was not confirmed, so nothing changed.').waitFor()
-  expect(cluster.data).toEqual({})
+  const refuse = [() => dialog.getByRole('button', { name: 'Close' }).click(), () => page.keyboard.press('Escape'), () => server.locator('.veil').click({ position: { x: 20, y: 200 } })]
+  for (const close of refuse) {
+    await close()
+    await panel.getByText('It was not confirmed, so nothing changed.').waitFor()
+    expect([await dialog.count(), await isCovered()]).toEqual([0, false])
+    await update.click()
+    await dialog.waitFor()
+  }
+  // The button of the other one closes both.
+  await server.getByRole('button', { name: 'Close' }).first().click()
+  await server.waitFor({ state: 'detached' })
+  expect([await dialog.count(), cluster.data]).toEqual([0, {}])
+  await page.getByRole('button', { name: 'Server 999.0.0' }).click()
 
   await update.click()
   await dialog.getByRole('button', { name: 'Send me a code' }).click()
