@@ -77,6 +77,11 @@ fn kind_of(extension: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether a design can show a file with this name.
+pub fn is_shown(name: &str) -> bool {
+    kind_of(&extension(name)).is_some()
+}
+
 const FILES: &str = "/@files/";
 /// Before the address of an image of the brand, from its directory.
 pub const BRAND_FILES: &str = "/@brand";

@@ -858,3 +858,10 @@ a.home-link:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
 .insides .remove { padding: 0 6px; border: 0; background: none; color: var(--muted); }
 .insides .remove:hover { color: var(--text); }
 .of-layout summary { color: var(--muted); }
+.github p { margin: 0; }
+.github .pull { display: inline-block; text-decoration: none; }
+.github-settings { display: grid; gap: 14px; margin-top: 12px; }
+.github-settings > label { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; align-items: center; color: var(--muted); }
+.integration .export { box-sizing: border-box; width: min(860px, 100%); margin-inline: auto; }
+.github a:not(.action), .person a:not(.action) { color: var(--text); }
+.github select { padding: 6px 8px; border: 0; border-radius: 7px; background: var(--surface); color: var(--text); }

@@ -1,0 +1,26 @@
+<!-- What an export makes and where, for `onesight.json` and for GitHub. It says only what changes. -->
+<script :setup="{ target, settings, pagesHint }: { target: Target; settings: ExportSettings; pagesHint: string }" lang="ts">
+  import type { ExportSettings, Target } from './exports'
+
+  const ValueField = await import('./ValueField.html')
+  const { hasAddresses, RENDERS, reshaped, routersOf, shapesOf } = await import('./exports')
+  const change = (next: Partial<ExportSettings>): void => { $emit('change', next) }
+</script>
+
+<div :if="shapesOf(target).length > 1" class="shapes" role="group" aria-label="What it makes">
+  <button :each="one in shapesOf(target)" :key="one.shape" type="button" :aria-pressed="settings.as === one.shape" @click="settings.as !== one.shape && change(reshaped(settings, one.shape))"><b>{{ one.name }}</b><span>{{ one.what }}</span></button>
+</div>
+<div :if="settings.as === 'application'" class="shapes" role="group" aria-label="Its addresses">
+  <button :each="one in routersOf(target)" :key="one.name" type="button" :aria-pressed="settings.router === one.router" @click="change({ router: one.router })"><b>{{ one.name }}</b><span>{{ one.what }}</span></button>
+</div>
+<div :if="settings.as === 'web'" class="shapes" role="group" aria-label="When its pages are made">
+  <button :each="one in RENDERS" :key="one.render" type="button" :aria-pressed="settings.render === one.render" @click="change({ render: one.render })"><b>{{ one.name }}</b><span>{{ one.what }}</span></button>
+</div>
+<div class="places">
+  <ValueField label="Its code goes to" :now="settings.to" @commit="$event.detail.trim() && change({ to: $event.detail.trim() })" />
+  <ValueField :if="settings.as === 'web'" label="Pages of the site" :now="settings.pages ?? ''" :placeholder="pagesHint" @commit="change({ pages: $event.detail.trim() || null })" />
+</div>
+<div :if="hasAddresses(settings)" class="options">
+  <label><input type="checkbox" :checked="settings.prefixFirst" @change="change({ prefixFirst: $event.target.checked })"> The first language in the address too</label>
+  <label><input type="checkbox" :checked="settings.endSlash" @change="change({ endSlash: $event.target.checked })"> A slash at the end of the addresses</label>
+</div>

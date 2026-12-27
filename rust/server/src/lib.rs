@@ -11,6 +11,7 @@ pub mod exports;
 pub mod files;
 pub mod findings;
 pub mod first_screen;
+pub mod github;
 pub mod home;
 pub mod http;
 pub mod images;

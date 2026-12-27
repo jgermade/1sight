@@ -4,16 +4,18 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use indexmap::{IndexMap, IndexSet};
+use onesight_core::diagnostics::FormatError;
 use onesight_core::model::{CompiledProject, compile_project};
+use onesight_core::project::ProjectSource;
 use onesight_core::validate::is_view_name;
 use onesight_export::application::{self, ApplicationOptions, Router};
 use onesight_export::pages::{SHARED_CODE, UNFINISHED};
 use onesight_export::web::{self, WebOptions};
-use onesight_export::{Target, export};
+use onesight_export::{ExportResult, Target, export};
 
 use crate::files::{load_layers, save_files};
 use crate::paths::{children, relative, resolve, within};
-use crate::settings::{Render, RouterKind, SETTINGS, Shape, load_settings};
+use crate::settings::{ExportSettings, Render, RouterKind, SETTINGS, Shape, load_settings};
 
 #[derive(Clone, Debug, Default)]
 pub struct Exported {
@@ -57,29 +59,8 @@ pub fn export_to_site(directory: &Path) -> io::Result<Exported> {
             result.problems.push(problem);
             continue;
         }
-        let code = match settings.shape {
-            Shape::Components => export(*target, &project),
-            Shape::Application => {
-                let router = match settings.router {
-                    None => Router::None,
-                    Some(RouterKind::History) => Router::History,
-                    Some(RouterKind::VueRouter) => Router::VueRouter,
-                };
-                let with_code = views_with_code(&output, &project);
-                let (prefix_first, end_slash) = (settings.prefix_first, settings.end_slash);
-                application::export(&project, &layers.project, ApplicationOptions { target: *target, router, prefix_first, end_slash, with_code: &with_code })
-            }
-            Shape::Web => {
-                let with_code = views_with_code(&output, &project);
-                let options = WebOptions {
-                    prefix_first: settings.prefix_first,
-                    end_slash: settings.end_slash,
-                    is_server: settings.render == Render::Server,
-                    with_code: &with_code,
-                };
-                web::export(&project, &layers.project, options)
-            }
-        };
+        let with_code = views_with_code(&project, |file| std::fs::read_to_string(output.join(file)).ok());
+        let code = code_of(*target, settings, &project, &layers.project, &with_code);
         match code {
             Err(error) => result.problems.push(error.to_string()),
             Ok(code) => {
@@ -104,12 +85,36 @@ pub fn export_to_site(directory: &Path) -> io::Result<Exported> {
     Ok(result)
 }
 
-const PAGE: &str = "[...path].astro";
+pub const PAGE: &str = "[...path].astro";
 
-fn views_with_code(output: &Path, project: &CompiledProject) -> IndexSet<String> {
-    let is_done = |file: PathBuf| std::fs::read_to_string(file).is_ok_and(|text| !text.contains(UNFINISHED));
-    let has_code = |name: &String| is_done(output.join(name).join(format!("{name}.code.ts")));
-    let shared = is_done(output.join(SHARED_CODE)).then(|| SHARED_CODE.to_owned());
+/// The code of a target, in the shape that the settings say. Nothing is written.
+pub fn code_of(
+    target: Target,
+    settings: &ExportSettings,
+    project: &CompiledProject,
+    source: &ProjectSource,
+    with_code: &IndexSet<String>,
+) -> Result<ExportResult, FormatError> {
+    let (prefix_first, end_slash) = (settings.prefix_first, settings.end_slash);
+    match settings.shape {
+        Shape::Components => export(target, project),
+        Shape::Application => {
+            let router = match settings.router {
+                None => Router::None,
+                Some(RouterKind::History) => Router::History,
+                Some(RouterKind::VueRouter) => Router::VueRouter,
+            };
+            application::export(project, source, ApplicationOptions { target, router, prefix_first, end_slash, with_code })
+        }
+        Shape::Web => web::export(project, source, WebOptions { prefix_first, end_slash, is_server: settings.render == Render::Server, with_code }),
+    }
+}
+
+/// The views whose code the user wrote, in the directory of the export that `read` knows.
+pub fn views_with_code(project: &CompiledProject, read: impl Fn(&str) -> Option<String>) -> IndexSet<String> {
+    let is_done = |file: String| read(&file).is_some_and(|text| !text.contains(UNFINISHED));
+    let has_code = |name: &String| is_done(format!("{name}/{name}.code.ts"));
+    let shared = is_done(SHARED_CODE.into()).then(|| SHARED_CODE.to_owned());
     project.components.values().filter(|model| model.is_view).map(|model| model.name.clone()).filter(has_code).chain(shared).collect()
 }
 
@@ -128,19 +133,24 @@ fn write_page(pages: &Path, output: &Path, directory: &Path, root: &Path, is_ser
     let page = pages.join(PAGE);
     std::fs::create_dir_all(pages)?;
     let design = relative(&pages.canonicalize()?, &output.canonicalize()?);
-    let design = if design.starts_with('.') { design } else { format!("./{design}") };
     let now = std::fs::read(&page).ok().map(|content| String::from_utf8_lossy(&content).into_owned());
-    if let Some(now) = now.filter(|now| *now != web::print_page(&design, !is_server)) {
-        let has = |word: &str| now.contains(word);
-        let (is_other, wanted) = if is_server { (has("getStaticPaths") && !has("pageAt"), "pageAt(Astro)") } else { (has("pageAt"), "getStaticPaths = pages") };
-        let warning = format!(
-            "{PAGE} is yours, and it is for pages made {}. It needs \"{wanted}\", of web.ts.",
-            if is_server { "when the site is built" } else { "in a server" }
-        );
-        return Ok(Ok(if is_other { PageState::Other(warning) } else { PageState::Known }));
+    match page_after(now.as_deref(), &design, is_server) {
+        Ok(Some(text)) => std::fs::write(&page, text)?,
+        Ok(None) => return Ok(Ok(PageState::Known)),
+        Err(warning) => return Ok(Ok(PageState::Other(warning))),
     }
-    std::fs::write(&page, web::print_page(&design, is_server))?;
     Ok(Ok(PageState::Written(page)))
+}
+
+/// The page to write for a design that is at `design` from it, `None` if the user has their own, or a warning if that one is for
+/// pages that are made at another moment.
+pub fn page_after(now: Option<&str>, design: &str, is_server: bool) -> Result<Option<String>, String> {
+    let design = if design.starts_with('.') { design.to_owned() } else { format!("./{design}") };
+    let Some(now) = now.filter(|now| *now != web::print_page(&design, !is_server)) else { return Ok(Some(web::print_page(&design, is_server))) };
+    let has = |word: &str| now.contains(word);
+    let (is_other, wanted) = if is_server { (has("getStaticPaths") && !has("pageAt"), "pageAt(Astro)") } else { (has("pageAt"), "getStaticPaths = pages") };
+    let moment = if is_server { "when the site is built" } else { "in a server" };
+    if is_other { Err(format!("{PAGE} is yours, and it is for pages made {moment}. It needs \"{wanted}\", of web.ts.")) } else { Ok(None) }
 }
 
 pub fn problem_with(output: &Path, directory: &Path, root: &Path) -> io::Result<Option<String>> {
@@ -154,7 +164,7 @@ pub fn problem_with(output: &Path, directory: &Path, root: &Path) -> io::Result<
 }
 
 /// Whether a file next to the components is of onesight, and not of the user.
-fn is_own(content: &[u8]) -> bool {
+pub fn is_own(content: &[u8]) -> bool {
     starts_with(content, "Generated from views.json.") || starts_with(content, "Generated by onesight.")
 }
 
@@ -171,7 +181,7 @@ fn remove_gone(output: &Path, project: &CompiledProject, files: &IndexMap<String
             continue;
         }
         for file in children(&entry.path)? {
-            if file.is_file && starts_with(&std::fs::read(&file.path)?, &format!("Generated from {}.", entry.name)) {
+            if file.is_file && is_of(&std::fs::read(&file.path)?, &entry.name) {
                 std::fs::remove_file(&file.path)?;
                 removed.push(file.path);
             }
@@ -180,6 +190,11 @@ fn remove_gone(output: &Path, project: &CompiledProject, files: &IndexMap<String
         let _ = std::fs::remove_dir(&entry.path);
     }
     Ok(removed)
+}
+
+/// Whether a file was exported for a component.
+pub fn is_of(content: &[u8], component: &str) -> bool {
+    starts_with(content, &format!("Generated from {component}."))
 }
 
 /// Whether a file has a mark in its first lines.

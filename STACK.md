@@ -132,7 +132,13 @@ rust/target/release/onesight ~/designs --serve --url https://design.example.com
   projects and is as an owner in all of them. What is in no project is only for administrators.
 - A token is for the MCP servers of one project (`Authorization: Bearer …`), and can do what its person can at that moment.
 - `.onesight/accounts.db` has the accounts, and also the password of the mail server: only its user can read it. The designs are not in it.
-- Two people in the same component at once: the second one to save is told that it changed. The server makes no commits.
+- Two people in the same component at once: the second one to save is told that it changed. The server makes no commits of the designs.
+- In Integration, a design goes to GitHub as a pull request (`rust/server/src/github`, `accounts/github.rs`): the exported code and the images that it uses.
+  - It enters with an app of GitHub that an administrator makes in Server (its key makes tokens of an hour, for one repository), or with a token
+    that an owner gives for their project. Both are in `accounts.db`, and the browser never gets them back. Only administrators choose a repository
+    of the app, because it can be of another project. Editors can publish.
+  - It writes only in a branch `1sight/…` and never over what others did. It deletes only what it exported, and does not touch `*.code.ts`.
+  - `ONESIGHT_GITHUB_API` changes the address of the API, for the tests. GitHub Enterprise is not supported.
 
 In the code and in the MCP tools, `project` is what the core works with: one app with what it takes from its brand.
 

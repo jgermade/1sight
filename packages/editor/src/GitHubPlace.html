@@ -1,0 +1,115 @@
+<!-- The repository that a design goes to, and the button that takes it there. `first` is how it was when the mode opened. -->
+<script :setup="{ first, target }: { first: GitHubState; target: Target }" lang="ts">
+  import type { ExportSettings, Target } from './exports'
+  import type { GitHubPlace, GitHubState, Published } from './github'
+
+  const PickOne = await import('./PickOne.html')
+  const ValueField = await import('./ValueField.html')
+  const ExportFields = await import('./ExportFields.html')
+  const { ask } = await import('./api')
+  const { reshaped, shapesOf, TARGETS, written } = await import('./exports')
+  const { describe, NEW_TOKEN, settingsOf } = await import('./github')
+  const targets = (Object.keys(TARGETS) as Target[]).map((name) => ({ value: name, label: TARGETS[name] }))
+
+  let state: GitHubState = $raw(first)
+  let busy: 'publish' | 'save' | undefined
+  let problem = ''
+  let result: Published | undefined
+  const attempt = async (what: 'publish' | 'save', act: () => Promise<void>): Promise<void> => {
+    if (busy) return
+    busy = what
+    problem = ''
+    result = undefined
+    try {
+      await act()
+    } catch (error) {
+      problem = (error as Error).message
+    } finally {
+      busy = undefined
+    }
+  }
+
+  let framework: Target = target
+  let source: 'app' | 'token' = first.hasApp && first.isAdmin ? 'app' : 'token'
+  let repositories: readonly string[] | undefined
+  const load = async (): Promise<void> => { repositories = $raw(await ask<string[]>('api/github/repositories').catch((error: Error) => { problem = error.message; return [] })) }
+  if (!first.place && first.hasApp && first.isAdmin) void load()
+
+  const save = (place: object) => attempt('save', async () => { state = $raw(await ask<GitHubState>('api/github', place)) })
+  const connect = (event: Event): void => {
+    const form = new FormData(event.target as HTMLFormElement)
+    const text = (name: string): string => String(form.get(name) ?? '').trim()
+    // What people copy is the address.
+    const repository = text('repository').replace(/^https:\/\/github\.com\//, '').replace(/(?:\.git)?\/?$/, '')
+    void save({ with: source, repository, branch: '', target: framework, settings: text('to'), public: text('public'), token: text('token') })
+  }
+  const change = (next: Partial<Omit<GitHubPlace, 'settings'>> & { settings?: unknown }): void => {
+    if (state.place) void save({ ...state.place, ...next })
+  }
+  $: settings = $raw(state.place ? settingsOf(state.place.settings) : undefined)
+  const reshape = (next: Partial<ExportSettings>): void => { if (settings) change({ settings: written({ ...settings, ...next }) }) }
+  /** Not every framework makes the same. */
+  const setTarget = (next: Target): void => {
+    if (!settings) return
+    const { as, router } = settings
+    const kept = shapesOf(next).some(({ shape }) => shape === as) ? settings : reshaped(settings, 'components')
+    change({ target: next, settings: written({ ...kept, router: next !== 'vue' && router === 'vue-router' ? 'history' : router }) })
+  }
+  const publish = () => attempt('publish', async () => {
+    result = $raw(await ask<Published>('api/github/publish', {}))
+    if (state.place && result?.pull) state = $raw({ ...state, place: { ...state.place, pull: result.pull } })
+  })
+  let isLeaving = false
+  const forget = () => attempt('save', async () => {
+    isLeaving = false
+    state = $raw(await ask<GitHubState>('api/github/forget', {}))
+    if (state.hasApp && state.isAdmin) void load()
+  })
+</script>
+
+<section :if="state.place && settings" class="export github" aria-label="GitHub">
+  <header>
+    <h2>GitHub</h2>
+    <button type="button" class="action primary" :disabled="busy !== undefined" @click="publish()">{{ busy === 'publish' ? 'Publishing…' : 'Publish' }}</button>
+  </header>
+  <p class="hint">
+    A pull request for <b>{{ state.place.branch }}</b> of <a :href="`https://github.com/${state.place.repository}`" target="_blank" rel="noopener">{{ state.place.repository }}</a>, with the code and the images that it uses. The design stays here.
+  </p>
+  <p :if="problem" class="alert" role="alert">{{ problem }}</p>
+  <p :if="result" role="status">{{ describe(result) }}</p>
+  <p :if="state.place.pull"><a class="action pull" :href="state.place.pull.url" target="_blank" rel="noopener">Open the pull request {{ state.place.pull.number }}</a></p>
+  <details :if="state.isOwner" class="notes">
+    <summary>What goes there, and where</summary>
+    <div class="github-settings">
+      <label>Framework <PickOne :now="state.place.target" :options="targets" @pick="setTarget($event.detail)" /></label>
+      <ExportFields :target="state.place.target" :settings="settings" pagesHint="src/pages" @change="reshape($event.detail)" />
+      <div class="places">
+        <ValueField label="Its images go to" :now="state.place.public" @commit="$event.detail.trim() && change({ public: $event.detail.trim() })" />
+        <ValueField label="Branch of the site" :now="state.place.branch" @commit="change({ branch: $event.detail.trim() })" />
+      </div>
+      <span>
+        <button :if="isLeaving" type="button" class="action" :disabled="busy !== undefined" @click="forget()">Disconnect {{ state.place.repository }}</button>
+        <button :else type="button" class="action" title="What is in GitHub stays" @click="isLeaving = true">Disconnect</button>
+      </span>
+    </div>
+  </details>
+</section>
+<form :elseif="state.isOwner" class="export github" aria-label="Connect GitHub" @submit.prevent="connect">
+  <h2>GitHub</h2>
+  <p class="hint">1sight opens a pull request in the repository of the site, with the code of the design and the images that it uses. The design stays here.</p>
+  <p :if="problem" class="alert" role="alert">{{ problem }}</p>
+  <div :if="state.hasApp && state.isAdmin" class="shapes" role="group" aria-label="Who enters in the repository">
+    <button type="button" :aria-pressed="source === 'app'" @click="source = 'app'"><b>The app of this server</b><span>The pull requests are of the app. Its repositories are chosen in GitHub.</span></button>
+    <button type="button" :aria-pressed="source === 'token'" @click="source = 'token'"><b>A token</b><span>The pull requests are of the person that made it.</span></button>
+  </div>
+  <label :if="source === 'app' && repositories && repositories.length > 0">Repository <PickOne name="repository" :options="repositories.map((name) => ({ value: name, label: name }))" /></label>
+  <p :elseif="source === 'app'" class="hint">{{ repositories ? 'The app has no repositories yet. Give it one in Server, in the first screen.' : 'Looking for its repositories…' }}</p>
+  <label :else>Repository <input name="repository" placeholder="owner/name" required autocomplete="off" spellcheck="false"></label>
+  <label :if="source === 'token'">Token <input name="token" type="password" autocomplete="off" :required="!state.hasToken" :placeholder="state.hasToken ? 'The one of the project' : 'github_pat_…'"></label>
+  <p :if="source === 'token'" class="hint">Make it in <a :href="NEW_TOKEN" target="_blank" rel="noopener">GitHub</a>, only for that repository, with Contents and Pull requests in Read and write. It stays in the server, and nobody sees it again.</p>
+  <label>Framework <PickOne :now="framework" :options="targets" @pick="framework = $event.detail" /></label>
+  <label>Code in <input name="to" value="src/design" required autocomplete="off" spellcheck="false"></label>
+  <label>Images in <input name="public" value="public" required autocomplete="off" spellcheck="false"></label>
+  <span><button type="submit" class="action primary" :disabled="busy !== undefined || (source === 'app' && !repositories?.length)">{{ busy ? 'Connecting…' : 'Connect' }}</button></span>
+</form>
+<p :else class="hint">An owner of the project can connect it with GitHub here.</p>

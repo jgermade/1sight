@@ -3,9 +3,10 @@
   import type { CodeFile, CodeState, Exporting, Integration, Target } from './exports'
 
   const AppIcon = await import('./AppIcon.html')
-  const ValueField = await import('./ValueField.html')
   const PickOne = await import('./PickOne.html')
-  const { beginCode, hasAddresses, readIntegration, RENDERS, reshaped, routersOf, shapesOf, stateOf, STATES, TARGETS, written } = await import('./exports')
+  const ExportFields = await import('./ExportFields.html')
+  const GitHubPlace = await import('./GitHubPlace.html')
+  const { beginCode, readIntegration, stateOf, STATES, TARGETS, written } = await import('./exports')
 
   let found: Integration | undefined
   let problem = ''
@@ -29,6 +30,9 @@
 
   const set = (target: Target, settings: unknown): void => { $emit('set', { target, settings }) }
   const change = ({ target, settings }: Exporting, next: Partial<Exporting['settings']>): void => set(target, written({ ...settings, ...next }))
+  /** Only in a server, where the code goes to GitHub. `undefined` until it is known. */
+  const { readGitHub } = await import('./github')
+  const github = await readGitHub()
   let isAdding = false
   let added: { target: Target | ''; to: string } = { target: '', to: '' }
   const add = (): void => {
@@ -47,7 +51,8 @@
 
 <div class="canvas integration">
   <p :if="problem" class="alert" role="alert">{{ problem }}</p>
-  <div :if="found && targets.length === 0 && !isAdding" class="welcome">
+  <GitHubPlace :if="github && found" :first="github" :target="found.targets[0]?.target ?? found.offered?.target ?? 'vue'" />
+  <div :if="found && !github && targets.length === 0 && !isAdding" class="welcome">
     <h2>Where does the design go?</h2>
     <p>1sight writes its code in your site after each change. You choose the framework, and how much of the site it makes.</p>
     <button :if="found.offered" type="button" class="action primary" @click="set(found.offered.target, found.offered.to)">Export to {{ TARGETS[found.offered.target] }}, in {{ found.offered.to }}</button>
@@ -58,23 +63,7 @@
       <h2>{{ TARGETS[it.target] }}</h2>
       <button type="button" class="action" title="The code that is there stays" @click="set(it.target, null)">Stop exporting</button>
     </header>
-    <div :if="shapesOf(it.target).length > 1" class="shapes" role="group" aria-label="What it makes">
-      <button :each="one in shapesOf(it.target)" :key="one.shape" type="button" :aria-pressed="it.settings.as === one.shape" @click="it.settings.as !== one.shape && change(it, reshaped(it.settings, one.shape))"><b>{{ one.name }}</b><span>{{ one.what }}</span></button>
-    </div>
-    <div :if="it.settings.as === 'application'" class="shapes" role="group" aria-label="Its addresses">
-      <button :each="one in routersOf(it.target)" :key="one.name" type="button" :aria-pressed="it.settings.router === one.router" @click="change(it, { router: one.router })"><b>{{ one.name }}</b><span>{{ one.what }}</span></button>
-    </div>
-    <div :if="it.settings.as === 'web'" class="shapes" role="group" aria-label="When its pages are made">
-      <button :each="one in RENDERS" :key="one.render" type="button" :aria-pressed="it.settings.render === one.render" @click="change(it, { render: one.render })"><b>{{ one.name }}</b><span>{{ one.what }}</span></button>
-    </div>
-    <div class="places">
-      <ValueField label="Its code goes to" :now="it.settings.to" @commit="$event.detail.trim() && change(it, { to: $event.detail.trim() })" />
-      <ValueField :if="it.settings.as === 'web'" label="Pages of the site" :now="it.settings.pages ?? ''" placeholder="../src/pages" @commit="change(it, { pages: $event.detail.trim() || null })" />
-    </div>
-    <div :if="hasAddresses(it.settings)" class="options">
-      <label><input type="checkbox" :checked="it.settings.prefixFirst" @change="change(it, { prefixFirst: $event.target.checked })"> The first language in the address too</label>
-      <label><input type="checkbox" :checked="it.settings.endSlash" @change="change(it, { endSlash: $event.target.checked })"> A slash at the end of the addresses</label>
-    </div>
+    <ExportFields :target="it.target" :settings="it.settings" pagesHint="../src/pages" @change="change(it, $event.detail)" />
     <ul :if="it.views.length > 0" class="codes" aria-label="Code of the views">
       <li :each="shared in it.shared ? [it.shared] : []" :key="'shared'" class="of-all">
         <b>All the views</b>
@@ -109,5 +98,5 @@
     <label>Directory <input :value="added.to" placeholder="../src/design" autocomplete="off" spellcheck="false" @input="added.to = $event.target.value"></label>
     <span><button type="submit" class="action primary" :disabled="added.to.trim() === ''">Export</button> <button type="button" class="action" @click="isAdding = false">Cancel</button></span>
   </form>
-  <button :if="targets.length > 0 && !isAdding && others.length > 0" type="button" class="action adds" @click="isAdding = true">Export to another framework</button>
+  <button :if="found && (targets.length > 0 || github) && !isAdding && others.length > 0" type="button" class="action adds" @click="isAdding = true">{{ targets.length > 0 ? 'Export to another framework' : 'Export to a directory of the server too' }}</button>
 </div>

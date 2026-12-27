@@ -1236,7 +1236,7 @@
     />
     <nav class="crumbs" aria-label="Selection">
       <button :each="row in ancestors.value" :key="row.id" type="button" :aria-current="row.id === selectedId.value" @click="select(row.id, selectedItems)">{{ row.name }}</button>
-      <span :if="ancestors.value.length === 0" class="note">{{ trying ? 'Use it as who visits it. No code runs, and nothing is saved.' : isMap.value ? 'Pull from the point of an event to the view that it takes to, or to an empty place for a new one.' : mode.value === 'integration' ? 'What is written here goes to onesight.json. The code of the views is yours: 1sight begins it, and never changes it.' : isBoard.value ? 'Click a component to open it. What you change in the values of the design is seen in all of them.' : 'Click an element to select it.' }}</span>
+      <span :if="ancestors.value.length === 0" class="note">{{ trying ? 'Use it as who visits it. No code runs, and nothing is saved.' : isMap.value ? 'Pull from the point of an event to the view that it takes to, or to an empty place for a new one.' : mode.value === 'integration' ? 'What goes to a directory is written in onesight.json. The code of the views is yours: 1sight begins it, and never changes it.' : isBoard.value ? 'Click a component to open it. What you change in the values of the design is seen in all of them.' : 'Click an element to select it.' }}</span>
       <span :if="hint" class="keys">{{ hint }}</span>
     </nav>
   </main>

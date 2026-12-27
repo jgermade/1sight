@@ -22,6 +22,7 @@ use crate::browser::{Scripts, check_accessibility};
 use crate::exports::export_to_site;
 use crate::files::{load_layers, load_project, read_brand_name};
 use crate::findings::problems_in;
+use crate::github::changes::{Design, read_design};
 use crate::images::{ImageError, list_brand_images, list_images, save_brand_image, save_image};
 use crate::integration::{EXPORTS, exports_of};
 use crate::local::{
@@ -223,6 +224,11 @@ impl Editor {
         *lock(&self.export_problems) = problems;
     }
 
+    /// As it is now, to take it to GitHub.
+    pub fn design(&self) -> io::Result<Result<Design, String>> {
+        read_design(self.workspace.enter().directory)
+    }
+
     fn forget_site(&self) {
         *lock(&self.site) = None;
     }
@@ -281,6 +287,8 @@ impl Editor {
                 send_json(200, &[list_brand_images(&site)?, list_images(site.public_directory.as_deref())?].concat())
             }
             "/api/exports" => send_json(200, &exports_of(self.workspace.enter().directory)?),
+            // Only a server with accounts goes to GitHub, and it answers before.
+            "/api/github" => send_json(200, &Value::Null),
             "/api/brands" => send_json(200, &find_brands(&self.directory)?),
             "/api/uses" => {
                 let kind = match request.query("kind").as_deref() {

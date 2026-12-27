@@ -229,7 +229,7 @@ it('is managed by its administrators', async () => {
   expect(await ana.status('api/accounts', { email: leo.email, isAdmin: true })).toBe(200)
   expect(await leo.status('api/home/create', { kind: 'project', name: 'Mine' })).toBe(200)
   const { json, text } = await leo.ask('api/accounts')
-  expect(json).toEqual({ accounts: [{ email: ana.email, isAdmin: true, projects: [] }, { email: leo.email, isAdmin: true, projects: ['acme'] }], mail: { ...mail(), username: '' } })
+  expect(json).toEqual({ accounts: [{ email: ana.email, isAdmin: true, projects: [] }, { email: leo.email, isAdmin: true, projects: ['acme'] }], mail: { ...mail(), username: '' }, github: null })
   expect(text).not.toContain('password')
   // The mail server changes only if it works.
   expect(await leo.status('api/accounts/mail', { ...mail(), port: 1 })).toBe(422)

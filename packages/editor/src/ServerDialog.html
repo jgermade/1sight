@@ -12,6 +12,8 @@
   let accounts: readonly Account[] = []
   let mail: Omit<MailServer, 'password'> | null | undefined
   let isMailSaved = false
+  let github: { name: string; url: string } | null | undefined
+  let isUnplugging = false
   /** The account that is about to be deleted. */
   let leaving: string | undefined
 
@@ -31,9 +33,10 @@
     }
   }
   const load = async (): Promise<void> => {
-    const found = await ask<{ accounts: Account[]; mail: typeof mail }>('api/accounts')
+    const found = await ask<{ accounts: Account[]; mail: typeof mail; github: typeof github }>('api/accounts')
     accounts = found.accounts
     mail ??= found.mail
+    github = found.github
   }
   const setAdmin = async (email: string, isAdmin: boolean, input: HTMLInputElement): Promise<void> => {
     await attempt(() => ask('api/accounts', { email, isAdmin }))
@@ -48,6 +51,22 @@
     await attempt(() => ask('api/accounts/mail', mailIn(event.target as HTMLFormElement)))
     isMailSaved = !problem
   }
+
+  /** GitHub shows what the app can do, and makes it when the administrator accepts. Then it comes back here. */
+  const makeApp = (event: Event) => attempt(async () => {
+    const organization = String(new FormData(event.target as HTMLFormElement).get('organization') ?? '')
+    const { address, manifest } = await ask<{ address: string; manifest: string }>('api/accounts/github', { organization })
+    const [form, input] = [document.createElement('form'), document.createElement('input')]
+    Object.assign(form, { method: 'post', action: address, hidden: true })
+    Object.assign(input, { name: 'manifest', value: manifest })
+    form.append(input)
+    document.body.append(form)
+    form.submit()
+  })
+  const unplug = () => attempt(async () => {
+    isUnplugging = false
+    await ask('api/accounts/github/remove', {})
+  })
 
   await $mounted()
   openDialog($self('dialog'), () => $emit('close'))
@@ -75,5 +94,17 @@
     <MailFields :mail="mail" />
     <button type="submit" class="action primary" :disabled="isBusy">Try it and save it</button>
     <p :if="isMailSaved" class="hint" role="status">It is saved, and you have a mail.</p>
+  </form>
+  <h3>GitHub</h3>
+  <p class="hint">With an app of GitHub, the designs go to their repositories as pull requests. Without it, each project can use a token of its own.</p>
+  <div :if="github" class="person">
+    <span><a :href="github.url" target="_blank" rel="noopener">{{ github.name }}</a></span>
+    <a class="action" :href="`${github.url}/installations/new`" target="_blank" rel="noopener">Choose its repositories</a>
+    <button :if="isUnplugging" type="button" class="action" :disabled="isBusy" @click="unplug()">Forget the app</button>
+    <span :else class="tools"><button type="button" aria-label="Forget the app of GitHub" title="Forget it. It is deleted in GitHub" @click="isUnplugging = true"><AppIcon name="trash" /></button></span>
+  </div>
+  <form :elseif="github === null" class="form" aria-label="GitHub" @submit.prevent="makeApp">
+    <label>Organization <input name="organization" placeholder="Empty for your own account" autocomplete="off" spellcheck="false"></label>
+    <button type="submit" class="action primary" :disabled="isBusy">Connect GitHub</button>
   </form>
 </dialog>
