@@ -69,7 +69,7 @@
 <div class="value" :class="[look, { colored: swatch }]">
   <label :for="id">{{ label }}</label>
   <span :if="swatch" class="color" aria-hidden="true"><i :style="`background: ${swatch}`"></i></span>
-  <textarea :if="multiline" :id="id" rows="3" :value="draft" @input="onInput" @blur="commit()" @keydown="onKeydown"></textarea>
+  <textarea :if="multiline" :id="id" rows="3" :placeholder="placeholder" :value="draft" @input="onInput" @blur="commit()" @keydown="onKeydown"></textarea>
   <input
     :else :id="id" type="text" autocomplete="off" spellcheck="false" :value="draft" :placeholder="placeholder"
     :list="options?.length ? `${id}-options` : undefined" @input="onInput" @focus="isFocused = true" @blur="leave()" @keydown="onKeydown"

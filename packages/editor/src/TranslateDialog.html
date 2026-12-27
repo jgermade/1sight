@@ -1,0 +1,43 @@
+<!-- Every text that a language lacks, also the ones that the canvas does not show. -->
+<script :setup="{ texts, language, base, problem }: { texts: readonly PendingText[]; language: string; base: string; problem: string | undefined }" lang="ts">
+  import type { PendingText } from './languages'
+
+  const ValueField = await import('./ValueField.html')
+  const { keyOf, nameOf } = await import('./languages')
+
+  $: rows = $raw(texts.map((text) => ({ ...text, id: keyOf(text) })))
+
+  /** To leave a field saves it. */
+  const onKeydown = (event: KeyboardEvent): void => {
+    event.stopPropagation()
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || !(event.target instanceof HTMLTextAreaElement)) return
+    event.preventDefault()
+    const fields = [...($self('dialog')?.querySelectorAll('textarea') ?? [])]
+    const next = fields[fields.indexOf(event.target) + 1]
+    if (next) next.focus()
+    else event.target.blur()
+  }
+
+  await $mounted()
+  $self('dialog')?.showModal()
+  $self('textarea')?.focus()
+</script>
+
+<dialog class="window texts" :aria-label="`Translate to ${nameOf(language)}`" @close="$emit('close')" @keydown.capture="onKeydown">
+  <header>
+    <h2>{{ nameOf(base) }} → {{ nameOf(language) }}</h2>
+    <button type="button" class="action" @click="$event.target.closest('dialog').close()">Close</button>
+  </header>
+  <p :if="problem" class="alert" role="alert">{{ problem }}</p>
+  <p class="hint" role="status">{{ rows.length === 0 ? 'Everything is translated.' : `${rows.length} to translate. Enter goes to the next one.` }}</p>
+  <ul>
+    <li :each="row in rows" :key="row.id">
+      <div class="original">
+        <p :lang="base">{{ row.text }}</p>
+        <button type="button" :aria-label="`Leave “${row.text}” as it is`" title="It is the same in this language" @click="$emit('save', { row, value: row.text })">Same</button>
+        <small>{{ row.id }}</small>
+      </div>
+      <ValueField :label="row.text" look="bare" now="" :multiline="true" @commit="$emit('save', { row, value: $event.detail })" />
+    </li>
+  </ul>
+</dialog>

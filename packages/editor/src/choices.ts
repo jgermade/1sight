@@ -11,6 +11,8 @@ export interface Offer {
   /** The title above it, and above the next ones with the same. */
   readonly group?: string
   readonly isDisabled?: boolean
+  /** With a line before it. */
+  readonly isApart?: boolean
 }
 
 export const picks = (values: readonly string[]): Offer[] => values.map((value) => ({ value }))

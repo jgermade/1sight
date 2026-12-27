@@ -1,0 +1,30 @@
+<!-- `known` are the languages that the project has. Without any, it also asks for the one that its texts are in. -->
+<script :setup="{ known, isForText }: { known: readonly string[]; isForText: boolean }" lang="ts">
+  const PickOne = await import('./PickOne.html')
+  const { languagesWithout, nameOf, USUAL } = await import('./languages')
+
+  const all = languagesWithout([])
+  const own = navigator.language.split('-')[0]
+  let base = known[0] ?? all.find(({ value }) => value === own)?.value ?? 'en'
+  $: offered = $raw(languagesWithout(known.length > 0 ? known : [base]))
+  let chosen = ''
+  $: language = offered.some(({ value }) => value === chosen) ? chosen : USUAL.find((code) => offered.some(({ value }) => value === code)) ?? offered[0]?.value ?? ''
+
+  const add = (): void => { $emit('add', { language, base: known.length > 0 ? undefined : base }) }
+
+  await $mounted()
+  $self('dialog')?.showModal()
+</script>
+
+<dialog class="window small" aria-label="Add a language" @close="$emit('close')" @keydown="$event.stopPropagation()">
+  <header>
+    <h2>Add a language</h2>
+    <button type="button" class="action" @click="$event.target.closest('dialog').close()">Close</button>
+  </header>
+  <form class="form" aria-label="Language" @submit.prevent="add()">
+    <label :if="known.length === 0"><span>The texts are now in</span><PickOne label="The texts are now in" :now="base" :options="all" @pick="base = $event.detail" /></label>
+    <label><span>Add</span><PickOne label="Add" :now="language" :options="offered" @pick="chosen = $event.detail" /></label>
+    <p class="hint">{{ isForText ? 'The text goes to a file of the project, with one for each language. ' : '' }}What is not translated is shown in {{ nameOf(base) }}, and marked.</p>
+    <button type="submit" class="action primary">Add {{ nameOf(language) }}</button>
+  </form>
+</dialog>

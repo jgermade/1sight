@@ -232,6 +232,16 @@ export function useProject() {
     return send('api/item', () => ({ component, ...change }))
   }
 
+  /** `base` is the one that the texts are in, if the project has none. */
+  function addLanguage(change: { language: string; base?: string | undefined }): Promise<string | undefined> {
+    return send('api/language', () => change)
+  }
+
+  /** Takes the texts of a node to the files of the site. */
+  function makeTranslatable(component: string, node: NodePath): Promise<string | undefined> {
+    return send('api/translatable', () => ({ component, revision: state.value?.revisions[component], node }))
+  }
+
   function setValues(changes: readonly ValueChange[]): Promise<string | undefined> {
     return send('api/values', () => ({ changes }))
   }
@@ -332,7 +342,7 @@ export function useProject() {
     revisions: derived(() => state.value?.revisions ?? {}),
     undoable: derived(() => state.value?.undo ?? undefined),
     redoable: derived(() => state.value?.redo ?? undefined),
-    compiled, diagnostics, connected, problem, apply, setText, setTexts, setItem, setValues, setName, setBrand, setExport, addImage, setView, load, connect,
+    compiled, diagnostics, connected, problem, apply, setText, setTexts, setItem, addLanguage, makeTranslatable, setValues, setName, setBrand, setExport, addImage, setView, load, connect,
     /** Both give the component that changed. */
     undo: () => send('api/undo', () => ({})),
     redo: () => send('api/redo', () => ({})),

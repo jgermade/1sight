@@ -2,6 +2,7 @@
   import type { CompiledProject, DataPath, Fixture, ListChange, NodePath, Operation, ViewAction } from '@onesight/core'
   import type { Items } from '@onesight/render'
   import type { Choice } from './images'
+  import type { Original, PendingText } from './languages'
   import type { PaletteItem } from './palette'
   import type { Place as DataPlace, Source } from './data'
   import type { Dragged, Place, Target } from './place'
@@ -27,6 +28,8 @@
   const TryView = await import('./TryView.html')
   const ViewPanel = await import('./ViewPanel.html')
   const ImagePicker = await import('./ImagePicker.html')
+  const LanguageDialog = await import('./LanguageDialog.html')
+  const TranslateDialog = await import('./TranslateDialog.html')
   const InsertPanel = await import('./InsertPanel.html')
   const AddPanel = await import('./AddPanel.html')
   const { dataItem, dataToAdd, partsOf, newText } = await import('./adding')
@@ -58,9 +61,10 @@
   const { freeClass, keyOf, queryFor } = await import('./rules')
   const { derived } = await import('./derive')
   const { classesOf, contains, follow: followPath, idOf, isViewSource, nodeOf, rowsOf, textSource } = await import('./tree')
-  const { listAt, valueAt, valuesOf, withFixtureList, withFixtureValue } = await import('./values')
+  const { ADD, hasWords, keyOf: keyOfText, offersOf, pendingIn, showsSome } = await import('./languages')
+  const { listAt, readText, valueAt, valuesOf, withFixtureList, withFixtureValue } = await import('./values')
 
-  const { source, siteStyles, siteMargin, siteProblems, revisions, setView, compiled, diagnostics, connected, problem, undoable, redoable, apply, setText, setTexts, setItem, setValues, setName, designValues, brand, self, setBrand, setExport, load, addImage, hasImages, connect, undo, redo } = useProject()
+  const { source, siteStyles, siteMargin, siteProblems, revisions, setView, compiled, diagnostics, connected, problem, undoable, redoable, apply, setText, setTexts, setItem, addLanguage, makeTranslatable, setValues, setName, designValues, brand, self, setBrand, setExport, load, addImage, hasImages, connect, undo, redo } = useProject()
 
   const WIDTHS = $raw([
     { label: 'Phone', icon: 'phone', value: 375 },
@@ -160,6 +164,63 @@
     const current = Object.hasOwn(fixtures, fixtureName) ? fixtureName : 'default'
     return { project: compiled.value.project, component: name, source, fixtures, current, fixture: resolveFixture(source, fixtures[current]!, language.value) }
   })
+  const content = derived(() => compiled.value?.source.content)
+  /** What the language of the canvas lacks. */
+  const pending = derived(() => pendingIn(content.value, language.value))
+  const pendingKeys = derived((): ReadonlySet<string> => new Set(pending.value.map(keyOfText)))
+  const isTranslating = derived(() => language.value !== languages.value[0])
+  /** The text of the first language, when the canvas is in another one. */
+  const originalOf = ({ source: place }: ShownValue): Original | undefined => {
+    const base = languages.value[0]
+    if (!isTranslating.value || base === undefined || place.kind !== 'content') return undefined
+    const text = readText(place, content.value, base)
+    return text === undefined ? undefined : { language: base, text, isPending: pendingKeys.value.has(keyOfText(place)) }
+  }
+  const originalAt = (place: DataPath): Original | undefined => {
+    const shown = shownTextAt(place)
+    return shown && originalOf(shown)
+  }
+  /** What is done after adding a language. */
+  let addingLanguage: { readonly text?: NodePath | undefined } | undefined
+  let isListingTexts = false
+  const chooseLanguage = (name: string): void => {
+    if (name === ADD) addingLanguage = {}
+    else wantedLanguage = name
+  }
+  const saveLanguage = async (change: { language: string; base?: string | undefined }): Promise<void> => {
+    const text = addingLanguage?.text
+    const saved = await addLanguage(change)
+    if (saved === undefined) return void (addingLanguage = undefined)
+    if (text && component.value) await makeTranslatable(component.value, text)
+    $batch(() => {
+      addingLanguage = undefined
+      wantedLanguage = change.language
+    })
+  }
+  /** Takes the texts of the selected node to the files that are translated. */
+  const translateSelected = async (): Promise<void> => {
+    const [name, path] = [component.value, selectedRow.value?.path]
+    if (!name || !path) return
+    if (languages.value.length === 0) addingLanguage = { text: path }
+    else await makeTranslatable(name, path)
+  }
+  const saveTranslation = async ({ row, value }: { row: PendingText; value: string }): Promise<void> => {
+    if (value.trim() !== '') await setText(component.value ?? 'texts', { language: language.value!, file: row.file, key: row.key, before: row.text, value })
+  }
+  /** Goes to the next text that is not translated: here, in another component or, if none shows it, in a list. */
+  const translateNext = async (): Promise<void> => {
+    if (component.value && canvas?.translateNext()) return
+    const all = [...viewNames.value, ...names.value]
+    const from = all.indexOf(component.value ?? '') + 1
+    for (const name of [...all.slice(from), ...all.slice(0, from)]) {
+      if (name === component.value || !source.value || !showsSome(source.value, name, pendingKeys.value)) continue
+      open(name)
+      for (let tries = 0; !rendered && tries < 40; tries++) await new Promise((done) => setTimeout(done, 25))
+      if (canvas?.translateNext()) return
+    }
+    if (pending.value.length > 0) isListingTexts = true
+  }
+
   /* The miniatures show what is saved, in the language of the canvas. */
   const thumbs = derived((): Thumbs | undefined => {
     if (!compiled.value) return undefined
@@ -737,7 +798,7 @@
   let picking: { current: string | undefined; use: (choice: Choice) => void | Promise<void> } | undefined
   let isAdding = false
   /** Lets the user type over the first text of the selected element. */
-  let editSelected: (() => void) | undefined
+  let canvas: { readonly editSelected: () => void; readonly translateNext: () => boolean } | undefined
   /** Whether the accessibility is checked after each change. */
   let isChecking = false
   const isImage = derived(() => {
@@ -857,7 +918,7 @@
         isAddOpen = !isAddOpen
       } else if (event.key === 'Enter' && selectedElement.value && (event.target as Element).closest?.('button, a, [role="treeitem"], summary') == null) {
         event.preventDefault()
-        editSelected?.()
+        canvas?.editSelected()
       } else if (direction) {
         event.preventDefault()
         moveSelected(direction)
@@ -1034,8 +1095,13 @@
       </label>
       <label :if="languages.value.length > 0" class="field">
         Language
-        <PickOne :now="language.value" :options="picks(languages.value)" @pick="wantedLanguage = $event.detail" />
+        <PickOne label="Language" :now="language.value" :options="offersOf(content.value)" @pick="chooseLanguage($event.detail)" />
       </label>
+      <button :else type="button" class="opener" aria-label="Add a language" title="Add a language" @click="addingLanguage = {}"><AppIcon name="language" /></button>
+      <div :if="pending.value.length > 0" class="joined" role="group" aria-label="To translate">
+        <button type="button" class="counted" aria-label="Next text to translate" :title="`${pending.value.length} to translate. Go to the next one`" @click="translateNext()"><AppIcon name="next" /><i class="tally" aria-hidden="true">{{ pending.value.length }}</i></button>
+        <button type="button" aria-label="List of texts to translate" title="All of them, in a list" @click="isListingTexts = true"><AppIcon name="list" /></button>
+      </div>
       <div :if="mode.value !== 'integration' && (!isMap.value || trying)" class="joined" role="group" aria-label="Canvas width">
         <button :each="known in WIDTHS" :key="known.label" type="button" :aria-label="known.label" :title="known.value ? `${known.label}, ${known.value}px` : 'The whole width'" :aria-pressed="width === known.value" @click="setWidth(known.value)"><AppIcon :name="known.icon" /></button>
       </div>
@@ -1098,10 +1164,12 @@
       :labelOf="labelOf"
       :textAt="textAt"
       :saveText="saveText"
+      :originalAt="isTranslating.value ? originalAt : undefined"
       :literalAt="literalAt"
       :saveLiteral="saveLiteral"
       :slot="{ layout }"
-      @ready="editSelected = $event.detail"
+      @ready="canvas = $event.detail"
+      @next="translateNext()"
       @zoom="setZoom($event.detail)"
       @select="select($event.detail.id, $event.detail.items)"
       @hover="hovered = $event.detail ?? undefined"
@@ -1122,6 +1190,7 @@
         @alone="styleAlone()" @preview="previewCss = $event.detail ?? undefined" @save="saveStyle($event.detail)" @image="pickBackground($event.detail)"
       >
         <button type="button" data-item="Add" aria-label="Add" data-tip="Add (A)" aria-keyshortcuts="A" :aria-expanded="isAddOpen" @click="isAddOpen = !isAddOpen"><AppIcon name="plus" /></button>
+        <button :if="languages.value.length > 0 && hasWords(it.node)" type="button" aria-label="Translate its texts" data-tip="Translate its texts" @click="translateSelected()"><AppIcon name="language" /></button>
         <NodeTools
           :if="canRemove.value" :what="selectedItem.value ? 'item' : 'element'" :canMoveBack="canMove(-1)" :canMoveForward="canMove(1)"
           :component="isInstance.value ? it.node.name : undefined" :isImage="isImage.value" @image="pickImage()" @enter="enter(it.node.name)" @duplicate="duplicate()" @move="moveSelected($event.detail)" @remove="removeSelected()"
@@ -1175,11 +1244,11 @@
     <ChartPanel :each="it in dataPlace.value.filter(({ place }) => place.node.name === 'chart')" :key="it.key" :place="it.place" :tokens="tokens.value" @change="change($event.detail)" />
     <ValuesPanel
       :each="it in selectedValues.value.length > 0 ? inspected.value : []" :key="`${it.key} ${language.value} ${view.value?.current}`"
-      :values="selectedValues.value" :language="language.value" @change="setValue($event.detail[0], $event.detail[1])"
+      :values="selectedValues.value" :language="language.value" :originalOf="originalOf" @change="setValue($event.detail[0], $event.detail[1])"
     />
     <ContentPanel
       :each="it in inspected.value" :key="it.key" :node="it.node" :path="it.row.path"
-      :project="compiled.value?.project" @change="change($event.detail)"
+      :project="compiled.value?.project" @change="change($event.detail)" @translate="translateSelected()"
     />
     <DataPanel :each="it in dataPlace.value" :key="it.key" :place="it.place" @change="changeData($event.detail)" />
     <LinkPanel
@@ -1216,4 +1285,9 @@
     </DesignPanel>
   </aside>
   <ImagePicker :if="picking" :current="picking.current" :isBusy="isAdding" @choose="useImage($event.detail)" @file="replaceImage($event.detail)" @close="picking = undefined" />
+  <LanguageDialog :if="addingLanguage" :known="languages.value" :isForText="addingLanguage.text !== undefined" @add="saveLanguage($event.detail)" @close="addingLanguage = undefined" />
+  <TranslateDialog
+    :if="isListingTexts && language.value" :texts="pending.value" :language="language.value" :base="languages.value[0]" :problem="problem.value"
+    @save="saveTranslation($event.detail)" @close="isListingTexts = false"
+  />
 </div>

@@ -147,7 +147,8 @@ directory. All of it is optional, and nothing in it is exported:
 - `content`: the YAML files with the texts, one directory per language, as in
   `{ "path": "../src/messages/{language}", "languages": ["es", "en"] }`. The first language
   is the default. Fixtures take texts from there: see `docs/format.md`. A double click on
-  one in the canvas changes it in its file.
+  one in the canvas changes it in its file. What another language lacks is pending, and not an error: it is
+  shown, and exported with a warning, in the first one. A new language has no files until something is translated.
 - `export`: where to write the code for the site, as in `{ "astro": "../src/design" }`. It is
   written when the editor starts and after every change, of an agent too, so the site reloads with its own
   dev server. While the project has errors, the last code stays. The code of a deleted
@@ -310,6 +311,13 @@ placed: rows, columns, a grid and their alignment.
 Each icon shows what the element has now. Pointing at an option previews it and a click saves
 it; the colors and shadows offered are the custom properties of the project and the site.
 "Only this one" gives the element a class of its own when its rule is shared.
+
+"Language", at the top, changes the language of the canvas and says how many texts each one has to translate. They are shown in the first language
+and underlined. While one is written, in the canvas or in the panel, the original is next to it. The arrow goes to the next one, as Tab does after writing, and the list has them all, with a field
+for each. "Add a language…" is in the same dropdown. "Translate this text" moves what is written in a component to the files of texts, and
+connects it through everything that uses the component, up to the views. In the MCP server: `read_pending`, `translate`, `add_language` and `make_translatable`.
+
+Every list to choose from in the editor is `PickOne.html`, which draws its options with `<selectedcontent>` and is a normal `<select>` where the browser does not know it.
 
 "Chart" in "Insert" draws the first list of numbers that the component has, or takes one as an example. Its panel has the kind, which data it
 shows, its series with their colors, its axes, from where to where, and its name. The first axis also gives the chart the padding that its texts need.

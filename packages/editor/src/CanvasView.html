@@ -1,10 +1,11 @@
-<script :setup="{ project, component, fixture, siteStyles, previewCss, previewValue, margin, width, zoom, chosen, selectedElement, hovered, place, holds, countChildren, labelOf, textAt, saveText, literalAt, saveLiteral }: Props" lang="ts">
+<script :setup="{ project, component, fixture, siteStyles, previewCss, previewValue, margin, width, zoom, chosen, selectedElement, hovered, place, holds, countChildren, labelOf, textAt, saveText, originalAt, literalAt, saveLiteral }: Props" lang="ts">
   import type { CompiledProject, DataPath, Fixture, NodePath } from '@onesight/core'
   import type { Items } from '@onesight/render'
   import type { BlockName } from './blocks'
   import type { Box, Distance } from './distances'
   import type { Place } from './place'
   import type { Mark } from './rich'
+  import type { Original } from './languages'
 
   interface Props {
     project: CompiledProject
@@ -33,6 +34,8 @@
     /** The text of the site at a place of the props, if it can be changed in the canvas. */
     textAt: (place: DataPath) => string | undefined
     saveText: (place: DataPath, text: string) => Promise<void>
+    /** The text of the first language, when the canvas shows another one. */
+    originalAt: ((place: DataPath) => Original | undefined) | undefined
     /** The text that is written in the component itself. */
     literalAt: (path: NodePath) => string | undefined
     saveLiteral: (path: NodePath, text: string) => Promise<void>
@@ -67,6 +70,10 @@
     itemsOf: Map<Node, Items>
     /** Where the texts at any depth come from, also inside other components. */
     places: Map<Node, DataPath>
+    /** The texts that nobody has translated, in the order of the page. */
+    pending: { node: Text; key: string }[]
+    /** The last text that was changed in its place. */
+    lastText: string
     layouts: number
     observer?: ResizeObserver
     grip?: { x: number; y: number; left: number; top: number; zoom: number; tool: 'pan' | 'zoom'; isMoved: boolean } | undefined
@@ -78,11 +85,12 @@
     isSpaceHeld: boolean
     /** A button that was clicked keeps the focus, but nobody is using it with the keyboard. */
     isKeyboardUsed: boolean
-    finishEditing: (isSaved: boolean) => Promise<void>
+    /** `instead` is saved in place of what was written. */
+    finishEditing: (isSaved: boolean, instead?: string) => Promise<void>
     /** The image that a file from outside would replace. */
     replaced?: { element: Element; at: NodePath } | undefined
   } = $raw({
-    origins: new Map(), itemsOf: new Map(), places: new Map(), layouts: 0, isClickUsed: false, zoom, isSpaceHeld: false, isKeyboardUsed: false, finishEditing: async () => {},
+    origins: new Map(), itemsOf: new Map(), places: new Map(), pending: [], lastText: '', layouts: 0, isClickUsed: false, zoom, isSpaceHeld: false, isKeyboardUsed: false, finishEditing: async () => {},
   })
   const moved = (): void => { layout = ++own.layouts }
 
@@ -107,6 +115,8 @@
     }, document.implementation.createHTMLDocument())
     moveFiles(drawn)
     page.body.replaceChildren(drawn)
+    own.pending = [...own.places].filter(([node, place]) => node.nodeType === Node.TEXT_NODE && node.isConnected && originalAt?.(place)?.isPending)
+      .map(([node, place]) => ({ node: node as Text, key: place.join('.') }))
     showEmpty()
     // At once: who follows the layout asks for the new elements.
     $batch(() => {
@@ -199,6 +209,15 @@
 
   const selectedBoxes = derived(() => $raw(boxesOf(chosen, layout)))
   const hoveredBoxes = derived(() => $raw(boxesOf(hovered, layout)))
+
+  /** Each line of the texts that are not translated. */
+  const linesOf = (..._: readonly unknown[]): Box[] => own.pending.filter(({ node }) => node.isConnected).flatMap(({ node }) => {
+    const range = node.ownerDocument.createRange()
+    range.selectNode(node)
+    return [...range.getClientRects()].filter(({ width }) => width > 0).map(({ left, top, width, height }) => ({ left, top, width, height }))
+  })
+
+  const pendingBoxes = derived(() => $raw(linesOf(layout)))
 
   /** The element of the document under the pointer, if any. */
   const elementUnder = (event: MouseEvent): { element: Element; at: NodePath } | undefined => {
@@ -394,7 +413,17 @@
     if (node) editInPlace(node as Text)
     else $emit('edit')
   }
-  $emit('ready', editSelected)
+  /** Goes to the next text that is not translated, to write it. Says if there was one. */
+  const translateNext = (): boolean => {
+    const keys = [...own.places.values()].map((place) => place.join('.'))
+    const from = keys.indexOf(own.lastText)
+    const next = own.pending.find(({ key }) => keys.indexOf(key) > from) ?? own.pending[0]
+    if (!next || isEditing) return isEditing
+    next.node.parentElement?.scrollIntoView({ block: 'center', inline: 'nearest' })
+    editInPlace(next.node)
+    return true
+  }
+  $emit('ready', $raw({ editSelected, translateNext }))
 
   const onDblclick = (event: MouseEvent): void => {
     const node = textUnder(event)
@@ -408,6 +437,8 @@
     refresh: () => void
     /** Of a text with paragraphs and lists: what its line is. */
     blocks?: { now: BlockName | undefined; set: (name: BlockName) => void } } | undefined
+  /** The text of the first language, next to the one that is being written. */
+  let original: (Original & { box: Box; isRich: boolean }) | undefined
   /** The address that is being written for a link. */
   let linkAddress: string | undefined
 
@@ -415,6 +446,8 @@
   const editInPlace = (node: Text, point?: { x: number; y: number }): void => {
     const page = node.ownerDocument
     const { before, save } = editable(node)!
+    const place = own.places.get(node)
+    if (place) own.lastText = place.join('.')
     const holder = richHolder(node)
     const isRich = holder !== undefined
     const hasBlocks = holder !== undefined && [...holder.attributes].some(({ name, value }) => name.startsWith('data-c-') && value === 'blocks')
@@ -454,6 +487,9 @@
 
     const update = (): void => {
       measure()
+      const shown = place && originalAt?.(place)
+      const space = (holder ?? field).getBoundingClientRect()
+      original = shown && !isDone ? $raw({ ...shown, isRich, box: { left: space.left, top: space.top, width: space.width, height: space.height } }) : undefined
       if (!isRich || selection.rangeCount === 0 || isDone) return
       const range = selection.getRangeAt(0)
       if (!field.contains(range.commonAncestorContainer)) return
@@ -486,16 +522,18 @@
     page.addEventListener('click', stop, true)
     page.addEventListener('selectionchange', update)
     let isDone = false
-    const finish = async (isSaved: boolean): Promise<void> => {
+    const finish = async (isSaved: boolean, instead?: string): Promise<void> => {
       if (isDone) return
       isDone = true
       page.removeEventListener('click', stop, true)
       page.removeEventListener('selectionchange', update)
       richEdit = undefined
       linkAddress = undefined
+      original = undefined
       const text = written()
       // The text stays in view until its answer arrives.
-      if (isSaved && text !== initial) await save(hasBlocks && before.endsWith('\n') ? `${text}\n` : text)
+      if (instead !== undefined) await save(instead)
+      else if (isSaved && text !== initial) await save(hasBlocks && before.endsWith('\n') ? `${text}\n` : text)
       isEditing = false
       render()
     }
@@ -523,6 +561,12 @@
         useMark(mark)
         return
       }
+      const isInList = hasBlocks && ['ul', 'ol'].includes(blockAt(selection.getRangeAt(0), field) ?? '')
+      if (event.key === 'Tab' && !event.shiftKey && !isInList && original) {
+        event.preventDefault()
+        void leaveForNext()
+        return
+      }
       if (hasBlocks) {
         // Enter is another paragraph. What was written is not lost by leaving: there is an undo.
         const isDone = event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))
@@ -539,6 +583,12 @@
       void finish(event.key === 'Enter')
     })
     update()
+  }
+
+  /** Saves what is written, or the original, and goes on. */
+  const leaveForNext = async (instead?: string): Promise<void> => {
+    await own.finishEditing(true, instead)
+    $emit('next')
   }
 
   const MARKS: readonly Mark[] = ['strong', 'em', 'a']
@@ -726,12 +776,18 @@
       ></div>
     </div>
     <div class="marks" aria-hidden="true">
+      <div :each="box, index in isEditing ? [] : pendingBoxes.value" :key="index" class="mark pending" :style="pixels(box)"></div>
       <div :each="box, index in hoveredBoxes.value" :key="index" class="mark hover" :style="pixels(box)"></div>
       <div :each="box, index in selectedBoxes.value" :key="index" class="mark selection" :style="pixels(box)"></div>
       <div :if="place && dropBox" class="mark" :class="`drop-${dropBox.kind}`" :style="pixels(dropBox)"></div>
       <div :each="line, index in distances.value" :key="index" class="mark distance" :class="{ across: line.width > 0 }" :style="pixels(line)">
         <span>{{ Math.round(line.pixels * 10) / 10 }}</span>
       </div>
+    </div>
+    <div :if="original" class="original floating" :class="{ above: original.isRich, below: original.box.top * zoom < (original.isRich ? 90 : 50) }" :style="`left: ${original.box.left * zoom}px; top: ${original.box.top * zoom}px; --height: ${original.box.height * zoom}px`">
+      <p :lang="original.language">{{ original.text }}</p>
+      <button type="button" title="Leave it as it is, and go to the next one" @mousedown="$event.preventDefault()" @click="leaveForNext(original.text)">Copy</button>
+      <button type="button" title="Save it, and go to the next one (Tab)" @mousedown="$event.preventDefault()" @click="leaveForNext()">Next</button>
     </div>
     <div :if="richEdit" class="rich-tools" :style="`left: ${richEdit.box.left * zoom}px; top: ${richEdit.box.top * zoom}px`">
       <div :if="richEdit.blocks" style="display: contents">

@@ -1,15 +1,21 @@
-<script :setup="{ values, language }: { values: readonly ShownValue[]; language: string | undefined }" lang="ts">
+<script :setup="{ values, language, originalOf }: { values: readonly ShownValue[]; language: string | undefined; originalOf: (shown: ShownValue) => Original | undefined }" lang="ts">
+  import type { Original } from './languages'
   import type { ShownValue } from './values'
 
   const ValueField = await import('./ValueField.html')
+  $: rows = $raw(values.map((shown) => ({ shown, original: originalOf(shown) })))
 </script>
 
 <section class="group">
   <h3>Values</h3>
-  <div :each="shown in values" :key="shown.label" class="shown">
-    <ValueField :label="shown.label" look="stacked" :now="String(shown.value)" :placeholder="shown.isOptional ? 'Nothing' : undefined" :multiline="true" @commit="$emit('change', [shown, $event.detail])" />
+  <div :each="row in rows" :key="row.shown.label" class="shown">
+    <div :if="row.original" class="original">
+      <p :lang="row.original.language">{{ row.original.text }}</p>
+      <button type="button" :title="`Use the text in ${row.original.language}`" @click="$emit('change', [row.shown, row.original.text])">Copy</button>
+    </div>
+    <ValueField :label="row.shown.label" look="stacked" :now="row.original?.isPending ? '' : String(row.shown.value)" :placeholder="row.original?.isPending ? 'To translate' : row.shown.isOptional ? 'Nothing' : undefined" :multiline="true" @commit="$emit('change', [row.shown, $event.detail])" />
     <p class="hint">
-      {{ shown.source.kind === 'content' ? `In ${language}/${shown.source.file}` : 'Only in this example' }}
+      {{ row.shown.source.kind === 'content' ? `In ${language}/${row.shown.source.file}` : 'Only in this example' }}
     </p>
   </div>
 </section>
