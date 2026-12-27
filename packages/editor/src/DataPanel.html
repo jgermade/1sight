@@ -5,6 +5,8 @@
   import type { Section } from './sections'
 
   const SourcePicker = await import('./SourcePicker.html')
+  const PickOne = await import('./PickOne.html')
+  const { iconOfTag } = await import('./icons')
   const { addSection, addText, aroundOf, connectAttribute, connectText, keyOfText, newSource, repeat, showIf, sourcesFor, tagsFor, textIn, unwrap } = await import('./data')
   const { choicesFor, connectProp, isGroup, keyText, sectionsOf, sourcesOfType, take } = await import('./sections')
   const { textOf } = await import('./tree')
@@ -93,9 +95,7 @@
 <section class="group data" aria-label="Data">
   <h3>Data</h3>
   <label :if="tags.length > 0" class="value"><span>Kind</span>
-    <select :value="place.node.name" aria-label="Kind of element" @change="done([{ op: 'setTag', node: place.path, tag: $event.target.value }])">
-      <option :each="tag in tags" :key="tag" :value="tag">{{ tag }}</option>
-    </select>
+    <PickOne :now="place.node.name" label="Kind of element" :options="tags.map((tag) => ({ value: tag, icon: iconOfTag(tag) }))" @pick="done([{ op: 'setTag', node: place.path, tag: $event.detail }])" />
   </label>
   <div :each="section in sections" :key="section.file" class="line">
     <div class="value"><span>Texts</span>

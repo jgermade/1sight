@@ -110,7 +110,7 @@ it('enters with a passkey', async () => {
   const token = account.getByRole('form', { name: 'New token' })
   await token.getByLabel('Name').fill('Claude')
   await token.getByLabel('Project').selectOption('acme')
-  await token.getByRole('button').click()
+  await token.getByRole('button', { name: 'Create a token' }).click()
   const command = (await account.locator('.command').textContent())!
   const list = await fetch(`${own.url}acme/apps/web/-/mcp`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: /Bearer onesight_[\w-]+/.exec(command)![0] }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',

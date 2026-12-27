@@ -23,6 +23,7 @@
   const BoxDrawing = await import('./BoxDrawing.html')
   const ChoiceField = await import('./ChoiceField.html')
   const ValueField = await import('./ValueField.html')
+  const PickOne = await import('./PickOne.html')
   const { styleRules } = await import('@onesight/core')
   const { offeredFor } = await import('./design')
   const { keyOf, ownSelector, pastedRules, ruleGiving } = await import('./rules')
@@ -184,8 +185,8 @@
   }
   $: spaces = $raw({ margin: ruleFor('margin'), padding: ruleFor('padding') })
 
-  const choose = (event: Event): void => {
-    chosen = (event.currentTarget as HTMLSelectElement).value
+  const choose = (key: string): void => {
+    chosen = key
     $emit('rule', chosen)
   }
 </script>
@@ -194,9 +195,7 @@
   <h3>Styles</h3>
   <div class="value stacked">
     <label for="rule">Rule</label>
-    <select id="rule" :value="targetKey" @change="choose">
-      <option :each="option in targets" :key="keyOf(option)" :value="keyOf(option)">{{ keyOf(option) }}{{ isNew(option) ? ' (new)' : '' }}</option>
-    </select>
+    <PickOne id="rule" :now="targetKey" :options="targets.map((option) => ({ value: keyOf(option), detail: isNew(option) ? 'new' : undefined }))" @pick="choose($event.detail)" />
   </div>
   <input
     :if="isWriting" class="own-rule" aria-label="Another rule" placeholder=".card:hover" title=".card:hover, @media (min-width: 900px) .card, whole rules as .card { color: red }, or @keyframes rise { from { opacity: 0 } }" autocomplete="off" spellcheck="false"

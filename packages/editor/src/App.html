@@ -49,6 +49,8 @@
   const { startOf } = await import('./names')
   const { componentItem, componentItems, layoutItems, pastedItem } = await import('./palette')
   const ChartPanel = await import('./ChartPanel.html')
+  const PickOne = await import('./PickOne.html')
+  const { picks } = await import('./choices')
   const { chartItem } = await import('./charts')
   const { fillersOf } = await import('./fillers')
   const { canHold, countChildren, dragged, endDrag, insertedIn, inText, isTextElement, movedPath, place, targetOf } = await import('./place')
@@ -1028,15 +1030,11 @@
       </div>
       <label :if="view.value" class="field">
         Example
-        <select :value="view.value.current" @change="fixtureName = $event.target.value">
-          <option :each="name in Object.keys(view.value.fixtures)" :key="name">{{ name }}</option>
-        </select>
+        <PickOne :now="view.value.current" :options="picks(Object.keys(view.value.fixtures))" @pick="fixtureName = $event.detail" />
       </label>
       <label :if="languages.value.length > 0" class="field">
         Language
-        <select :value="language.value" @change="wantedLanguage = $event.target.value">
-          <option :each="name in languages.value" :key="name">{{ name }}</option>
-        </select>
+        <PickOne :now="language.value" :options="picks(languages.value)" @pick="wantedLanguage = $event.detail" />
       </label>
       <div :if="mode.value !== 'integration' && (!isMap.value || trying)" class="joined" role="group" aria-label="Canvas width">
         <button :each="known in WIDTHS" :key="known.label" type="button" :aria-label="known.label" :title="known.value ? `${known.label}, ${known.value}px` : 'The whole width'" :aria-pressed="width === known.value" @click="setWidth(known.value)"><AppIcon :name="known.icon" /></button>

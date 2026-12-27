@@ -10,6 +10,7 @@
     wanted: ViewAction | undefined
   }
 
+  const PickOne = await import('./PickOne.html')
   const { EVENT_VALUE, firstValue, goTo, missingIn, paramsOf, settingsOf, takesValue, valueOf } = await import('./flow')
 
   let draft: ViewAction | undefined
@@ -30,6 +31,12 @@
   $: chosen = !action ? '' : 'go' in action ? `go ${action.go}` : 'toggle' in action ? `toggle ${action.toggle}` : `set ${action.set}`
   /** What the action gives a value to. */
   $: fields = $raw(!action || 'toggle' in action ? [] : 'go' in action ? paramsOf(project, action.go) : state.filter(({ name }) => name === (action as { set: string }).set))
+  $: offered = $raw([
+    { value: '', label: 'Your code' },
+    ...views.map((name) => ({ value: `go ${name}`, label: name, icon: 'structure' as const, group: 'Go to' })),
+    ...state.filter(({ type }) => type.kind === 'boolean').map(({ name }) => ({ value: `toggle ${name}`, label: name, detail: 'yes or no', group: 'Change' })),
+    ...state.map(({ name }) => ({ value: `set ${name}`, label: name, detail: 'a value', group: 'Change' })),
+  ])
   const now = (name: string): unknown => (!action || 'toggle' in action ? undefined : 'go' in action ? action.with?.[name] : action.to)
 
   const save = (next: ViewAction | undefined): void => {
@@ -59,16 +66,7 @@
 
 <div class="action-field">
   <label class="value"><span>{{ event }}</span>
-    <select :value="chosen" :aria-label="`What ${event} does`" @change="choose($event.target.value)">
-      <option value="">Your code</option>
-      <optgroup label="Go to">
-        <option :each="name in views" :key="name" :value="`go ${name}`">{{ name }}</option>
-      </optgroup>
-      <optgroup :if="state.length > 0" label="Change">
-        <option :each="prop in state.filter((other) => other.type.kind === 'boolean')" :key="prop.name" :value="`toggle ${prop.name}`">{{ prop.name }}: yes or no</option>
-        <option :each="prop in state" :key="prop.name" :value="`set ${prop.name}`">{{ prop.name }}: a value</option>
-      </optgroup>
-    </select>
+    <PickOne :now="chosen" :label="`What ${event} does`" :options="offered" @pick="choose($event.detail)" />
   </label>
   <label :each="prop in fields" :key="prop.name" class="value given" :class="{ missing: now(prop.name) === undefined && !prop.optional }"><span>{{ prop.name }}</span>
     <input

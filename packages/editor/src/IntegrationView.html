@@ -4,6 +4,7 @@
 
   const AppIcon = await import('./AppIcon.html')
   const ValueField = await import('./ValueField.html')
+  const PickOne = await import('./PickOne.html')
   const { beginCode, hasAddresses, readIntegration, RENDERS, reshaped, routersOf, shapesOf, stateOf, STATES, TARGETS, written } = await import('./exports')
 
   let found: Integration | undefined
@@ -103,7 +104,7 @@
   <form :if="isAdding" class="export" aria-label="New export" @submit.prevent="add()">
     <h2>Another place for the code</h2>
     <label>Framework
-      <select :value="added.target || others[0]" @change="added.target = $event.target.value"><option :each="name in others" :key="name" :value="name">{{ TARGETS[name] }}</option></select>
+      <PickOne :now="added.target || others[0]" :options="others.map((name) => ({ value: name, label: TARGETS[name] }))" @pick="added.target = $event.detail" />
     </label>
     <label>Directory <input :value="added.to" placeholder="../src/design" autocomplete="off" spellcheck="false" @input="added.to = $event.target.value"></label>
     <span><button type="submit" class="action primary" :disabled="added.to.trim() === ''">Export</button> <button type="button" class="action" @click="isAdding = false">Cancel</button></span>

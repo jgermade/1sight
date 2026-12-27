@@ -3,6 +3,7 @@
   import type { Entry, Project } from './entries'
 
   const AppIcon = await import('./AppIcon.html')
+  const PickOne = await import('./PickOne.html')
   const { ask } = await import('./api')
   const { HAS_PASSKEYS, addPasskey } = await import('./passkeys')
 
@@ -85,7 +86,7 @@
   </div>
   <form :if="shared.length > 0" class="form row" aria-label="New token" @submit.prevent="createToken">
     <label>Name<input name="name" required maxlength="80" placeholder="Claude" autocomplete="off"></label>
-    <label class="narrow">Project<select name="project"><option :each="project in shared" :key="project.path" :value="project.path">{{ project.name }}</option></select></label>
+    <label class="narrow">Project<PickOne name="project" :options="shared.map(({ name, path }) => ({ value: path, label: name }))" /></label>
     <button type="submit" class="action" :disabled="isBusy">Create a token</button>
   </form>
 </dialog>

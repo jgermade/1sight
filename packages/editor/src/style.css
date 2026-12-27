@@ -45,6 +45,39 @@ ul { list-style: none; }
 * { scrollbar-width: thin; scrollbar-color: light-dark(#c7c7c7, #4a4a4a) transparent; }
 .icon { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 
+/* A list to choose from. Where the browser cannot draw it, it is the one of the system. */
+.pick { cursor: pointer; }
+@supports (appearance: base-select) {
+  .pick, .pick::picker(select) { appearance: base-select; }
+  .pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 0; text-align: start; }
+  .pick:disabled { opacity: 0.5; cursor: default; }
+  .pick > button { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; pointer-events: none; }
+  .pick selectedcontent, .pick option { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .pick :is(selectedcontent, option) > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pick .icon { width: 15px; height: 15px; color: var(--muted); }
+  .pick small { flex: none; margin-left: auto; padding-left: 10px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+  /* Closed, only the name. */
+  .pick selectedcontent small { display: none; }
+  .pick::picker-icon { content: ''; flex: none; width: 5px; height: 5px; margin: -3px 3px 0 auto; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; rotate: 45deg; transition: rotate 0.15s, margin 0.15s; }
+  .pick:open::picker-icon { margin-top: 3px; rotate: 225deg; }
+  .pick::picker(select) {
+    position-try-order: normal;
+    min-width: anchor-size(self-inline); max-width: min(360px, 90vw); max-height: min(420px, 70dvh); margin-block: 4px; padding: 4px; border: 0; border-radius: 10px; background: var(--panel); color: var(--text);
+    font: 13px/1.45 Onest, system-ui, sans-serif; box-shadow: 0 0 0 1px var(--line), 0 6px 22px rgb(0 0 0 / 0.22); opacity: 0; translate: 0 -4px; transition: opacity 0.12s, translate 0.12s, display 0.12s allow-discrete, overlay 0.12s allow-discrete;
+  }
+  .pick:open::picker(select) { opacity: 1; translate: 0 0; }
+  @starting-style { .pick:open::picker(select) { opacity: 0; translate: 0 -4px; } }
+  .pick option { min-height: 0; padding: 6px 10px 6px 6px; border-radius: 7px; outline: 0; }
+  .pick option::checkmark { content: ''; flex: none; width: 5px; height: 9px; margin: -2px 5px 0 4px; border: solid currentColor; border-width: 0 1.6px 1.6px 0; rotate: 45deg; }
+  .pick option:is(:hover, :focus-visible):enabled { background: var(--surface); }
+  .pick option:focus-visible { box-shadow: inset 0 0 0 1.5px var(--accent); }
+  .pick option:checked { font-weight: 600; }
+  .pick option:disabled { opacity: 0.5; }
+  .pick optgroup { padding-top: 4px; color: var(--muted); font-size: 11px; font-weight: 600; }
+  .pick optgroup option { color: var(--text); font-size: 13px; font-weight: 400; }
+}
+@media (prefers-reduced-motion: reduce) { .pick::picker(select), .pick::picker-icon { transition: none; } }
+
 /* The panels float over the table where the design is. */
 .app { --left: 240px; --right: 280px; display: grid; grid-template-columns: var(--left) minmax(0, 1fr) var(--right); height: 100dvh; }
 .narrow-left { --left: 56px; }
