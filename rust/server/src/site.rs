@@ -12,6 +12,7 @@ use serde::Serialize;
 
 use crate::content::load_content;
 use crate::files::{Brand, load_brand, read_brand_name, read_layer};
+use crate::fonts::styles_of;
 use crate::packages::find_style;
 use crate::paths::{children, decode, encode_path, extension, read_optional, relative, resolve, within};
 use crate::settings::load_settings;
@@ -128,6 +129,10 @@ pub fn load_site(directory: &Path) -> io::Result<Site> {
             Err(problem) => site.problems.push(problem),
         }
     }
+    // The last ones, so that nothing of the styles goes over what is declared here.
+    let (fonts, problems) = styles_of(&loaded.settings.fonts, &site)?;
+    site.styles += &fonts;
+    site.problems.extend(problems);
     let root = site.root.clone();
     site.watched.retain(|path| path.starts_with(&root));
     Ok(site)
@@ -177,6 +182,12 @@ impl Site {
 
     /// The file at an address, as the site would serve it.
     pub fn read_file(&self, pathname: &str) -> Option<Asset> {
+        let (path, kind) = self.find_file(pathname)?;
+        std::fs::read(path).ok().map(|content| Asset { content: content.into(), kind })
+    }
+
+    /// Where it is, and its kind.
+    pub fn find_file(&self, pathname: &str) -> Option<(PathBuf, &'static str)> {
         static HIDDEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|[/\\])\.|\x00").expect("the pattern is written here"));
         let end = extension(pathname);
         let kind = kind_of(&end)?;
@@ -193,7 +204,6 @@ impl Site {
                 }
             }
         };
-        let found = within(&self.root, &path).filter(|found| extension(found) == end)?;
-        std::fs::read(found).ok().map(|content| Asset { content: content.into(), kind })
+        within(&self.root, &path).filter(|found| found.is_file() && extension(found) == end).map(|found| (found, kind))
     }
 }

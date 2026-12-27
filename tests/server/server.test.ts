@@ -46,7 +46,7 @@ const read = (path: string): Promise<string> => readFile(join(directory, path), 
 describe('MCP server', () => {
   it('offers its tools and explains the format', async () => {
     const { tools } = await client.listTools()
-    expect(tools.map(({ name }) => name)).toEqual(['list_components', 'read_component', 'apply_ops', 'read_content', 'set_content', 'read_pending', 'translate', 'add_language', 'make_translatable', 'set_values', 'screenshot', 'show_images', 'add_file', 'check_accessibility', 'read_exports', 'set_export', 'export'])
+    expect(tools.map(({ name }) => name)).toEqual(['list_components', 'read_component', 'apply_ops', 'read_content', 'set_content', 'read_pending', 'translate', 'add_language', 'make_translatable', 'set_values', 'screenshot', 'show_images', 'add_file', 'check_accessibility', 'read_site', 'set_font', 'set_margin', 'read_exports', 'set_export', 'export'])
     expect(client.getInstructions()).toContain('<template each=')
   })
 

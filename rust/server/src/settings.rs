@@ -5,6 +5,7 @@ use onesight_export::Target;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::fonts::{Fonts, check_fonts};
 use crate::paths::{read_optional, resolve, within};
 
 pub const SETTINGS: &str = "onesight.json";
@@ -25,6 +26,8 @@ pub struct Settings {
     #[serde(default)]
     pub export: IndexMap<Target, ExportSettings>,
     pub margin: Option<u32>,
+    #[serde(default)]
+    pub fonts: Fonts,
     pub content: Option<ContentSettings>,
 }
 
@@ -206,9 +209,11 @@ fn check(json: &Value) -> Vec<String> {
                     }
                 }
             },
-            "margin" if !value.is_number() => add(key, &expected("number", value)),
-            "margin" if value.as_u64().is_none_or(|margin| margin > 200) => add(key, "It is a whole number between 0 and 200."),
-            "margin" => {}
+            "margin" => check_margin(value, &mut |message| add(key, message)),
+            "fonts" => match value.as_object() {
+                None => add(key, &expected("object", value)),
+                Some(families) => check_fonts(families, &mut |family, message| add(format!("{key} {family}").trim_end(), message)),
+            },
             "content" => check_content(value, &mut add),
             _ => unknown.push(format!("\"{key}\"")),
         }
@@ -217,6 +222,14 @@ fn check(json: &Value) -> Vec<String> {
         add("", &format!("Unrecognized {}: {}", if unknown.len() == 1 { "key" } else { "keys" }, unknown.join(", ")));
     }
     problems
+}
+
+pub fn check_margin(value: &Value, add: &mut impl FnMut(&str)) {
+    if !value.is_number() {
+        add(&expected("number", value));
+    } else if value.as_u64().is_none_or(|margin| margin > 200) {
+        add("It is a whole number between 0 and 200.");
+    }
 }
 
 fn check_texts(place: &str, value: &Value, add: &mut impl FnMut(&str, &str)) {

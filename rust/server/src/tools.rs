@@ -34,16 +34,24 @@ use crate::content::load_content;
 use crate::exports::export_to_site;
 use crate::files::{load_layers, load_project, save_files};
 use crate::findings::describe_findings;
+use crate::fonts::site_settings;
 use crate::github::changes::{Published, Publisher};
 use crate::images::{ImageError, SiteImage, list_brand_images, list_images, save_brand_image, save_file};
 use crate::integration::{CodeFile, Exporting, exports_of, written_exports};
-use crate::paths::relative;
+use crate::paths::{extension, relative};
 use crate::selection::{Selection, Selections};
 use crate::settings::SETTINGS;
 use crate::site::{Site, load_site};
 use crate::uploads::{Uploads, Wanted};
 use crate::values::ValueChange;
 use crate::workspace::{Failure, Outcome, Reason, Refusal, Saved, TextChange, Translation, Workspace, revision_in};
+
+/// After the address of a font, which does nothing alone.
+const DECLARE: &str = ". Declare it with set_font before you use its family";
+
+fn is_font(name: &str) -> bool {
+    matches!(extension(name).as_str(), ".woff2" | ".woff" | ".ttf" | ".otf")
+}
 
 const MAX_SHOTS: usize = 8;
 /// In one image, so that each one can still be told apart.
@@ -224,6 +232,17 @@ struct ExportArguments {
 }
 
 #[derive(Deserialize)]
+struct FontArguments {
+    family: String,
+    files: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct MarginArguments {
+    margin: Option<Value>,
+}
+
+#[derive(Deserialize)]
 struct SetExportArguments {
     target: Target,
     settings: Option<Value>,
@@ -263,6 +282,11 @@ impl Tools {
             "check_accessibility" => read(name, arguments).and_then(|arguments| self.check_accessibility(&arguments)),
             "read_exports" => self.read_exports(),
             // Without them, it could be read as if it were to stop exporting.
+            "read_site" => self.read_site(),
+            "set_font" if arguments.get("files").is_none() => Err(invalid(name, "missing field `files`")),
+            "set_font" => read(name, arguments).and_then(|arguments| self.set_font(&arguments)),
+            "set_margin" if arguments.get("margin").is_none() => Err(invalid(name, "missing field `margin`")),
+            "set_margin" => read(name, arguments).and_then(|arguments| self.set_margin(&arguments)),
             "publish" => self.publish(self.publisher.as_deref()?),
             "set_export" if arguments.get("settings").is_none() => Err(invalid(name, "missing field `settings`")),
             "set_export" => read(name, arguments).and_then(|arguments| self.set_export(&arguments)),
@@ -549,7 +573,8 @@ impl Tools {
             let is_text = content.trim_start().starts_with('<');
             let bytes = if is_text { Ok(content.into_bytes()) } else { BASE64_STANDARD.decode(content.split_whitespace().collect::<String>()) };
             let url = save_wanted(&site, &wanted, &bytes.map_err(|_| "The content is not base64, nor the text of an SVG.")?)?;
-            return text(&[format!("Saved. Its address in the design is {url}")]);
+            let next = if is_font(&url) { DECLARE } else { "" };
+            return text(&[format!("Saved. Its address in the design is {url}{next}")]);
         }
         let Some(uploads) = &self.uploads else {
             return text(&[format!(
@@ -558,13 +583,16 @@ impl Tools {
                 if wanted.brand { "@brand/images/" } else { "" }
             )]);
         };
+        let next = if is_font(&wanted.name) { DECLARE } else { "" };
         let name = wanted.name.replace(['\'', '\\'], "");
         let address = uploads.open(wanted).ok_or("There are too many files on their way. Send them first.")?;
         text(&[
             format!(
                 "Send the file here, in ten minutes. It is only for it, and needs no token:\n\ncurl -sS --data-binary '@{name}' -H 'Content-Type: application/octet-stream' '{address}'"
             ),
-            "The answer has the \"url\" to use in the design. If you cannot run commands, ask the user to run it, or to add the file in the editor.".into(),
+            format!(
+                "The answer has the \"url\" to use in the design{next}. If you cannot run commands, ask the user to run it, or to add the file in the editor."
+            ),
         ])
     }
 
@@ -606,6 +634,47 @@ impl Tools {
         let saved = saved(self.workspace.enter().set_export(*target, settings.as_ref()), "It was already so.")?;
         let now = self.read_exports()?;
         Ok(ToolResult { content: saved.content.into_iter().chain(now.content).collect(), is_error: false })
+    }
+
+    fn read_site(&self) -> Answer {
+        let found = site_settings(self.workspace.enter().directory).map_err(failed)?;
+        let fonts = serde_json::to_value(&found.fonts).map_err(|error| error.to_string())?;
+        let none = "none";
+        let mut parts = vec![
+            section(&format!("fonts in {SETTINGS}"), &if found.fonts.is_empty() { none.into() } else { print_json(&fonts) }),
+            section(
+                &format!("margin in {SETTINGS}"),
+                &found.margin.map_or_else(|| "none: some space around the component".into(), |margin| margin.to_string()),
+            ),
+        ];
+        if !found.others.is_empty() {
+            let names: Vec<_> = found.others.into_iter().collect();
+            parts.push(section("fonts of the styles of the site, which the user changes there", &names.join("\n")));
+        }
+        if !found.unused.is_empty() {
+            parts.push(section("files of fonts that nothing declares", &found.unused.join("\n")));
+        }
+        if !found.problems.is_empty() {
+            parts.push(section(&format!("problems in {SETTINGS}"), &found.problems.join("\n")));
+        }
+        text(&parts)
+    }
+
+    /// What was saved, and how the site is now.
+    fn with_settings(&self, outcome: Outcome) -> Answer {
+        let saved = saved(outcome, "It was already so.")?;
+        let now = self.read_site()?;
+        Ok(ToolResult { content: saved.content.into_iter().chain(now.content).collect(), is_error: false })
+    }
+
+    fn set_font(&self, FontArguments { family, files }: &FontArguments) -> Answer {
+        let outcome = self.workspace.enter().set_font(family, files.as_ref());
+        self.with_settings(outcome)
+    }
+
+    fn set_margin(&self, MarginArguments { margin }: &MarginArguments) -> Answer {
+        let outcome = self.workspace.enter().set_margin(margin.as_ref());
+        self.with_settings(outcome)
     }
 
     fn publish(&self, publisher: &dyn Publisher) -> Answer {

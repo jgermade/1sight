@@ -290,6 +290,24 @@ it('takes a file with any token or none, because only its address counts', async
   expect(await send(late, mine)).toBe(404)
 })
 
+it('lets only who can change an app declare its fonts', async () => {
+  const ana = await setUp()
+  const leo = await invite(ana, 'leo@example.com', 'acme', 'editor')
+  const { json: { token } } = await leo.ask('api/account/tokens', { name: 'Claude', project: 'acme' })
+  const change = async (path: string): Promise<number> => {
+    const message = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'set_margin', arguments: { margin: 0 } } }
+    return new Person('').status(`${path}/-/mcp`, message, { Authorization: `Bearer ${token}` })
+  }
+  const settings = (path: string): Promise<string> => readFile(join(folder, 'all', path, 'onesight.json'), 'utf8')
+  expect([await change('acme/apps/web'), await change('other/apps/web')]).toEqual([200, 404])
+  expect(JSON.parse(await settings('acme/apps/web'))).toEqual({ public: 'public', margin: 0 })
+  expect(await settings('other/apps/web')).toBe('{ "public": "public" }')
+  await writeFile(join(folder, 'all/acme/apps/web/onesight.json'), '{}')
+  await ana.ask('api/people', { project: 'acme', email: leo.email, role: null })
+  expect(await change('acme/apps/web')).toBe(404)
+  expect(await settings('acme/apps/web')).toBe('{}')
+})
+
 it('is managed by its administrators', async () => {
   const ana = await setUp()
   const leo = await invite(ana, 'leo@example.com', 'acme', 'editor')
