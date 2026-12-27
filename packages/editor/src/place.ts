@@ -17,6 +17,8 @@ export interface Dragged {
   readonly data?: Source
   /** The component that shows it, if it is not drawn with elements. */
   readonly as?: string
+  /** Whether the components of the project show the parts that they can. */
+  readonly isBuilt?: boolean
   /** How many nodes it has, if they are several. */
   readonly count?: number
   /** What changes before it goes in. */

@@ -1,6 +1,6 @@
 import type { CompiledProject, ElementNode, NodePath, Operation, ProjectSource, Type } from '@onesight/core'
 import { getAttribute, isAssignable, readFixtures, sourceOf } from '@onesight/core'
-import { camel, connectAttribute, everyKnown, everyText, fileOf, firstText, keyOfText, kindOfType, kindOfValue, type Members, membersOf, type Place, scopeAt, shorten, type Source, textsOf, typeOfValues } from './data.js'
+import { camel, connectAttribute, everyKnown, everyText, fileOf, firstText, inside, keyOfText, kindOfType, kindOfValue, type Members, membersOf, type Place, scopeAt, shorten, type Source, textsOf, typeOfValues } from './data.js'
 import { countUses, freeName, printType, settingsOf } from './flow.js'
 
 /*
@@ -57,9 +57,6 @@ export function sectionsOf({ source, project, component }: Holder, name: string,
 /** One text alone is chosen as any other. */
 export const isGroup = ({ parts }: Section): boolean => parts.length > 1 || (parts[0]?.type.kind === 'named')
 
-const inside = (value: unknown, key: Key): unknown =>
-  key.reduce<unknown>((now, name) => (now !== null && typeof now === 'object' && !Array.isArray(now) ? (now as Record<string, unknown>)[name] : undefined), value)
-
 /**
  * Whether a value is of a type. What is missing or is more in an object is not a problem if the type can say it:
  * `types` gets those changes.
@@ -113,14 +110,9 @@ export function parseType(text: string): Type {
 const changedTypes = (before: Map<string, Members>, after: Map<string, Members>): Operation[] =>
   [...after].flatMap(([name, members]) => (JSON.stringify(before.get(name)) === JSON.stringify(members) ? [] : [{ op: 'setType', name, members } as const]))
 
-/**
- * A value in every language, or nothing if it is not in all of them. It is read here because it is asked for every
- * text of the site, and `readContent` takes all of them to WebAssembly each time.
- */
+/** A value in every language, or nothing if it is not in all of them. */
 export function inLanguages({ content }: ProjectSource, file: string, key: Key): unknown[] | undefined {
-  const values = (content?.languages ?? []).map((language) => {
-    return inside(content!.files[language]?.[file], key)
-  })
+  const values = (content?.languages ?? []).map((language) => inside(content!.files[language]?.[file], key))
   return values.length === 0 || values.some((value) => value === undefined || value === null) ? undefined : values
 }
 

@@ -136,6 +136,42 @@ it('offers the components that take the data', async () => {
   expect(names[names.indexOf('team.more as more-link') + 1]).toMatch(/more$/)
 }, 30_000)
 
+it('draws a part of the texts with the components that take what is inside', async () => {
+  await component('more-link', { label: 'One', href: '#one' }, '<a class="more" href="{href}">{label}</a>')
+  await component('person-card', { name: 'Someone', 'photo?': 'data:image/svg+xml,' }, '<article><h4>{name}</h4><template if="photo"><img src="{photo}" alt=""></template></article>')
+  await start()
+  await page.keyboard.press('a')
+  const find = async (text: string): Promise<void> => panel().getByLabel('Find what to add').fill(text)
+  const labels = async (): Promise<string[]> => (await panel().locator('.found button').allInnerTexts()).map((text) => text.split('\n')[0]!)
+  await find('team')
+  const built = panel().getByRole('button', { name: /^team with/ })
+  // The card would lose the links of each person, and nothing uses it yet.
+  await expect.poll(() => built.innerText()).toMatch(/^team with more-link\n+each of links as more-link, more as more-link$/)
+  await built.locator('.thumb.shown').waitFor()
+  // It is a choice, after the one with elements.
+  expect((await labels()).slice(0, 2)).toEqual(['team', 'team with more-link'])
+  await built.click()
+  await expect.poll(html).toContain('<h2>{team.title}</h2>')
+  const flat = async (): Promise<string> => (await html()).replace(/>\s+</g, '><')
+  expect(await flat()).toContain('<template each="link of person.links" key="link.url"><li><more-link label="{link.label}" href="{link.url}"></more-link></li></template>')
+  expect(await flat()).toContain('<more-link label="{team.more.label}" href="{team.more.url}"></more-link>')
+  await expect.poll(() => preview('.more').allInnerTexts()).toEqual(['Mail', 'Phone', 'All of us'])
+  await expect.poll(() => preview('h3').allInnerTexts()).toEqual(['Ada', 'Alan'])
+
+  // Where the project already uses both like this, that goes first.
+  await find('people')
+  await panel().getByRole('button', { name: 'people as person-card' }).first().click()
+  await expect.poll(html).toContain('<person-card')
+  await find('team')
+  await expect.poll(async () => (await labels()).slice(0, 2)).toEqual(['team with person-card, more-link', 'team'])
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await html()).match(/<person-card/g)?.length).toBe(2)
+  await expect.poll(() => preview('h4').allInnerTexts()).toEqual(['Ada', 'Alan', 'Ada', 'Alan'])
+  // What the card does not show goes next to it.
+  expect(await flat()).toMatch(/<li><person-card name="\{person\w*\.name\}" photo="\{person\w*\.photo\}"><\/person-card>(?:<p>[^<]*<\/p>)?<ul><template each="link of person\w*\.links"/)
+  await expect.poll(() => preview('.more').allInnerTexts()).toEqual(['Mail', 'Phone', 'All of us', 'Mail', 'Phone', 'All of us'])
+}, 30_000)
+
 it('takes whole rules of another place', async () => {
   await open('app-button')
   await row('0').click()

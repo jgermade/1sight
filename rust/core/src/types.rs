@@ -119,6 +119,13 @@ fn literal_matches(value: &Literal, kind: &Type) -> bool {
     }
 }
 
+/// Parses a type alone, as it is written in `props`.
+pub fn parse_type(source: &str) -> Result<Type, FormatError> {
+    let mut scanner = Scanner::new(source, "invalid-types");
+    let kind = scanner.kind()?;
+    if scanner.done() { Ok(kind) } else { scanner.fail("Expected only a type.") }
+}
+
 /// Parses `types.ts`: exported interfaces only.
 pub fn parse_types(source: &str) -> Result<TypeTable, FormatError> {
     let (table, _) = scan_interfaces(source)?;

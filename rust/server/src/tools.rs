@@ -9,6 +9,7 @@ use indexmap::{IndexMap, IndexSet};
 use onesight_core::ast::Node;
 use onesight_core::content::{read_fixtures, resolve_fixture};
 use onesight_core::diagnostics::position_at;
+use onesight_core::fitting::{Data as _, Fitting, OfValues, Shown, Taker, fittings, takers};
 use onesight_core::json::{print_json, quote};
 use onesight_core::model::compile_project;
 use onesight_core::operations::{NewValue, Operation, is_view as is_screen, outline};
@@ -335,7 +336,11 @@ impl Tools {
     fn read_content(&self, ContentArguments { file, language }: &ContentArguments) -> Answer {
         let content = load_content(self.workspace.enter().directory).map_err(failed)?;
         match content.files.get(language).and_then(|files| files.get(file)) {
-            Some(found) => text(&[section(&format!("{language}/{file}"), &found.text)]),
+            Some(found) => {
+                let mut parts = vec![section(&format!("{language}/{file}"), &found.text)];
+                parts.extend(describe_fittings(&self.project()?, file));
+                text(&parts)
+            }
             None if content.data.is_some() => Err(format!("There is no \"{file}\" in \"{language}\". Call list_components to see the files.")),
             None => Err(NO_CONTENT.clone()),
         }
@@ -573,6 +578,67 @@ fn describe(project: &ProjectSource, name: &str, source: &ComponentSource) -> Ve
         section(&format!("{name}.css"), &source.css),
         section(&format!("{name}.fixtures.json"), &source.fixtures),
     ]
+}
+
+/// Longer lists would be more to read than the texts.
+const MAX_FITTINGS: usize = 40;
+
+/// The components that can show the parts of a file with texts, in all of its languages, with the markup to write.
+fn describe_fittings(project: &ProjectSource, file: &str) -> Option<String> {
+    let values: Vec<&Value> = project.content.as_ref()?.files.values().filter_map(|files| files.get(file)).collect();
+    let analysis = validate_project(project);
+    let shown = analysis.signatures.iter().filter_map(|(name, signature)| {
+        let html = project.components.get(name)?.html.clone();
+        Some((name.clone(), Shown { html, props: signature.props.values().cloned().collect() }))
+    });
+    let takers = takers(&shown.collect(), None);
+    let mut lines = Vec::new();
+    let data = OfValues { values, types: &analysis.types };
+    find_fittings(&takers, &data, "", &mut lines);
+    if lines.is_empty() {
+        return None;
+    }
+    let more = lines.len().saturating_sub(MAX_FITTINGS);
+    lines.truncate(MAX_FITTINGS);
+    if more > 0 {
+        lines.push(format!("and {more} more"));
+    }
+    let title = format!("components that can show it, with a prop such as {{ \"$content\": {} }}", quote(&format!("{file}#key")));
+    Some(section(&title, &lines.join("\n")))
+}
+
+/// For each part of the texts, and what is inside it, by its key.
+fn find_fittings(takers: &[Taker], data: &OfValues, key: &str, lines: &mut Vec<String>) {
+    let name = key.rsplit('.').next().filter(|name| !name.is_empty()).unwrap_or("texts");
+    let label = if key.is_empty() { "the whole file" } else { key };
+    let mut found = fittings(takers, data, false);
+    // One that loses something is only of use if there is no other.
+    let is_complete = found.iter().any(|one| one.without.is_empty());
+    found.retain(|one| one.without.is_empty() || (one.is_used && !is_complete));
+    lines.extend(found.iter().take(2).map(|one| format!("{label}{}", print_fitting(one, name))));
+    for (member, _, inside) in data.members() {
+        let key = if key.is_empty() { member } else { format!("{key}.{member}") };
+        find_fittings(takers, &inside, &key, lines);
+    }
+}
+
+fn print_fitting(Fitting { component, given, ids, without, is_each, is_used, .. }: &Fitting, name: &str) -> String {
+    let (each, holder) = if *is_each { (", each one", "item") } else { ("", name) };
+    let taken =
+        |(prop, member): (&String, &String)| if member.is_empty() { format!(" {prop}=\"{{{holder}}}\"") } else { format!(" {prop}=\"{{{holder}.{member}}}\"") };
+    let given: String = given.iter().map(taken).collect();
+    let mut notes = Vec::new();
+    if *is_used {
+        notes.push("already used so".to_owned());
+    }
+    if !ids.is_empty() {
+        notes.push(format!("needs its own {}", ids.join(", ")));
+    }
+    if !without.is_empty() {
+        notes.push(format!("does not show {}", without.join(", ")));
+    }
+    let notes = if notes.is_empty() { String::new() } else { format!(" ({})", notes.join("; ")) };
+    format!("{each}: <{component}{given}></{component}>{notes}")
 }
 
 /// A line of the map: `users (/team): goes to user-detail (open)`.

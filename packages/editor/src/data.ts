@@ -1,5 +1,5 @@
 import type { CompiledProject, ElementNode, Fixture, NodePath, Operation, ProjectSource } from '@onesight/core'
-import { BOOLEAN_ATTRIBUTES, getAttribute, indexedChildren, nodeAt, readContent, readFixtures, serialize } from '@onesight/core'
+import { BOOLEAN_ATTRIBUTES, getAttribute, indexedChildren, nodeAt, readFixtures, serialize } from '@onesight/core'
 import { countUses, freeName, printType } from './flow.js'
 import { sentence } from './palette.js'
 import { rootOf, textOf } from './tree.js'
@@ -310,6 +310,13 @@ function isSameButOptional(members: Members, known: Members): boolean {
   return names.length > 1 && names.every((name) => known[name] === members[name]) && Object.keys(known).every((name) => name.endsWith('?') || Object.hasOwn(members, name))
 }
 
+/**
+ * What a text has at a key, which is never inside a list. It is read here because it is asked for every text of the
+ * site, and `readContent` takes all of them to WebAssembly each time.
+ */
+export const inside = (value: unknown, key: readonly string[]): unknown =>
+  key.reduce<unknown>((now, name) => (now !== null && typeof now === 'object' && !Array.isArray(now) ? (now as Record<string, unknown>)[name] : undefined), value)
+
 /** The path of a source, and what has to change before it can be used. A string says why it cannot be. */
 export function bring(place: Place, source: Source, attribute?: string): { path: string; type: string; value: unknown; ops: Operation[] } | string {
   const { source: { content, components }, project, component, path, example } = place
@@ -340,9 +347,7 @@ export function bring(place: Place, source: Source, attribute?: string): { path:
   }
   const key = keyOfText(source)
   const word = key.at(-1) ?? fileOf(source.file)
-  const values = content!.languages.map((language) => {
-    try { return readContent({ file: source.file!, key }, content, language) } catch { return undefined }
-  })
+  const values = content!.languages.map((language) => inside(content!.files[language]?.[source.file!], key) ?? undefined)
   const without = content!.languages.filter((_, index) => values[index] === undefined)
   if (without.length > 0) return `It is not in ${without.join(', ')}.`
   const found = typeOfValues(values, word, types)
@@ -350,6 +355,20 @@ export function bring(place: Place, source: Source, attribute?: string): { path:
   const name = freeName(camel(word), scope.map((known) => known.path))
   const shown = values[Math.max(0, content!.languages.indexOf(place.language ?? ''))]
   return { path: name, type: found.type, value: shown, ops: [...found.ops, { op: 'addProp', name, type: found.type, fixture: { $content: source.key } }] }
+}
+
+/** `bring` and the names of a place, found once: many data are looked at for the same place, several times each. */
+const brought = new WeakMap<Place, { readonly names: readonly string[]; readonly found: Map<string, ReturnType<typeof bring>> }>()
+export function broughtTo(place: Place, source: Source): { names: readonly string[]; found: ReturnType<typeof bring> } {
+  let here = brought.get(place)
+  if (!here) {
+    const { source: { components }, project, component, path, example } = place
+    here = { names: scopeAt(project, components[component]!.html, component, path, example).map((known) => known.path), found: new Map() }
+    brought.set(place, here)
+  }
+  if (source.isNew) return { names: here.names, found: bring(place, source) }
+  if (!here.found.has(source.key)) here.found.set(source.key, bring(place, source))
+  return { names: here.names, found: here.found.get(source.key)! }
 }
 
 export function connectText(place: Place, source: Source): Operation[] | string {

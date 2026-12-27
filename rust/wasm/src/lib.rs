@@ -4,6 +4,7 @@
 use onesight_core::content::{self, ContentError};
 use onesight_core::css;
 use onesight_core::diagnostics::FormatError;
+use onesight_core::fitting::{self, OfType};
 use onesight_core::model;
 use onesight_core::operations::{self, OperationError, Problem};
 use onesight_core::parser::parse;
@@ -122,6 +123,13 @@ fn dispatch(name: &str, mut args: Arguments) -> Result<Value, Failure> {
         "changedList" => value(content::changed_list(&args.take::<Vec<_>>()?, args.take()?)),
         "readFixtures" => value(content::read_fixtures(&args.take()?, &args.text()?)?),
         "resolveFixture" => value(content::resolve_fixture(&args.take()?, &args.take()?, args.take::<Option<String>>()?.as_deref())?),
+        "takers" => value(fitting::takers(&args.take()?, args.take::<Option<String>>()?.as_deref())),
+        "fittings" => {
+            let (takers, types) = (args.take::<Vec<_>>()?, types::parse_types(&args.text()?)?);
+            let find =
+                |(kind, is_repeated): (String, bool)| Ok(fitting::fittings(&takers, &OfType { kind: types::parse_type(&kind)?, types: &types }, is_repeated));
+            value(args.take::<Vec<_>>()?.into_iter().map(find).collect::<Result<Vec<_>, FormatError>>()?)
+        }
         "scopeCss" => value(css::scope_css(&args.text()?, &args.text()?, &args.take::<Option<Vec<_>>>()?.unwrap_or_default())?),
         "styleRules" => value(css::style_rules(&args.text()?)?),
         "widthLimit" => value(css::width_limit(&args.text()?)),

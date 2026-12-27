@@ -6,6 +6,7 @@ import type { Node } from './ast.js'
 import { call, mapOf } from './call.js'
 import type { ContentReference, DataPath, Fixture, ListChange, ProjectContent, ValueSource } from './content.js'
 import type { DesignValue, StyleRule } from './css.js'
+import type { Fitting, Shown, Taker } from './fitting.js'
 import type { CompileResult, CompiledProject, ComponentModel, ModelNode } from './model.js'
 import type { Member, RichKind, Type } from './types.js'
 import type { ProjectSource } from './validate.js'
@@ -15,6 +16,7 @@ export * from './content.js'
 export * from './css.js'
 export * from './diagnostics.js'
 export * from './expression.js'
+export * from './fitting.js'
 export * from './model.js'
 export * from './operations.js'
 export * from './tree.js'
@@ -27,6 +29,12 @@ export const serialize = (nodes: readonly Node[]): string => call('serialize', n
 /** The structure of a component, one node per line with its path. */
 export const outline = (html: string): string => call('outline', html)
 export const isAssignable = (from: Type, to: Type): boolean => call('isAssignable', from, to)
+/** What each component takes, but the views and the ones that `inside` is in. */
+export const takers = (components: Readonly<Record<string, Shown>>, inside: string): readonly Taker[] => call('takers', components, inside)
+/** For each type, which `types` declares, the components that can show it: first the ones that already do. The second value is whether it is repeated. */
+export const fittings = (takers: readonly Taker[], types: string, asked: readonly (readonly [type: string, isRepeated: boolean])[]): readonly (readonly Fitting[])[] =>
+  call<(Omit<Fitting, 'given'> & { given: Readonly<Record<string, string>> })[][]>('fittings', takers, types, asked)
+    .map((found) => found.map((fitting) => ({ ...fitting, given: mapOf(fitting.given) })))
 /** Whether a link may go to an address. */
 export const isSafeAddress = (address: string): boolean => call('isSafeAddress', address)
 
