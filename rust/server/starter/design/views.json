@@ -1,0 +1,14 @@
+{
+  "start": "home",
+  "views": {
+    "home": {
+      "title": { "$content": "home.yml#page.title" },
+      "description": { "$content": "home.yml#page.description" }
+    },
+    "about": {
+      "title": { "$content": "about.yml#page.title" },
+      "description": { "$content": "about.yml#page.description" },
+      "path": "/about"
+    }
+  }
+}

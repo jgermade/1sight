@@ -14,6 +14,17 @@ The command, the packages and the files have its name in letters: `onesight`.
 - One program without anything else to install. On your computer it has no accounts and is closed to the network. In a server, each
   person enters with their account in the projects that are shared with them.
 
+## Start
+
+With Node, a website or an application with its first pages, its editor and your assistant connected to it:
+
+```sh
+npx 1sight create my-site
+```
+
+It asks what you want to draw, with what (Astro, Vue, React or Svelte) and in which languages, and opens the editor. In a project that is already
+there, `npx 1sight create` adds a design to it, and changes `package.json` only if you say so. After that, `npx 1sight` opens the editor.
+
 ## Install
 
 In Linux and macOS (Apple silicon), as a program or in Docker, and in Kubernetes for several people:

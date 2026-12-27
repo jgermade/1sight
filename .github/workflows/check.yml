@@ -57,7 +57,7 @@ jobs:
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
-          cargo build --locked --examples
+          cargo build --locked --bins --examples
       # The runner has a helm. The one that publishes is a known one.
       - name: Check the chart
         run: |

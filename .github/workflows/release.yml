@@ -287,7 +287,7 @@ jobs:
           set -euo pipefail
           node npm/pack.mjs "${TAG#v}" artifacts packages-npm
           # The one that chooses is the last: when it is there, the others are too. Running it again goes on where it was.
-          for name in linux-x64 linux-arm64 darwin-arm64 onesight; do
+          for name in linux-x64 linux-arm64 darwin-arm64 onesight 1sight; do
             package="$(node -p "require('./packages-npm/${name}/package.json').name")"
             if npm view "${package}@${TAG#v}" version >/dev/null 2>&1; then echo "${package} is already there"; continue; fi
             (cd "packages-npm/${name}" && npm publish --provenance --access public)

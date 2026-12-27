@@ -72,6 +72,10 @@ The workflow `Check` runs all of this in each pull request and in `main`, and `R
 `site/dist`. The workflow `Pages` publishes it from `main`, and again after a release, because until then the page says how to build the program. What 1sight writes there is not in git;
 `home.code.ts`, `[...path].astro` and `landing.ts` are of the page.
 
+`onesight create` (`rust/server/src/create.rs`) starts a project, or adds a design to one that is there. What it writes is in `rust/server/starter`. Without a terminal it asks nothing.
+The versions that it asks for are the ones of `package.json`, and a test compares them. `onesight` alone opens the only design under the directory. `npm/1sight` is `onesight` with the name of the tool,
+for `npx 1sight create`. The first version of a new package has to be published by a person: until then the job `npm-publish` fails after publishing the others.
+
 Without `npm run build` the program compiles anyway, and says what it lacks when it is needed.
 `rust/export/tests/expected` has the code that the exporters must write. After a change on purpose,
 `UPDATE=1 cargo test -p onesight-export` writes it again: read the difference before the commit.

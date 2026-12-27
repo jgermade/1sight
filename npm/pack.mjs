@@ -13,8 +13,8 @@ const SYSTEMS = {
   'darwin-arm64': { target: 'aarch64-apple-darwin', only: { os: ['darwin'], cpu: ['arm64'] } },
 }
 const here = dirname(fileURLToPath(import.meta.url))
-const main = JSON.parse(readFileSync(join(here, 'onesight/package.json'), 'utf8'))
-const { license, repository, homepage } = main
+const read = (name) => JSON.parse(readFileSync(join(here, name, 'package.json'), 'utf8'))
+const { license, repository, homepage } = read('onesight')
 const write = (directory, content) => writeFileSync(join(directory, 'package.json'), `${JSON.stringify(content, null, 2)}\n`)
 
 for (const [system, { target, only }] of Object.entries(SYSTEMS)) {
@@ -26,7 +26,14 @@ for (const [system, { target, only }] of Object.entries(SYSTEMS)) {
   write(directory, { name: `@onesight/${system}`, version, description: `The program of 1sight for ${system}.`, license, repository, homepage, files: ['*'], ...only })
   writeFileSync(join(directory, 'README.md'), `The program of [1sight](https://www.npmjs.com/package/onesight) for ${system}. Install \`onesight\`, not this.\n`)
 }
-const directory = join(output, 'onesight')
-cpSync(join(here, 'onesight'), directory, { recursive: true })
-for (const name of ['LICENSE-MIT', 'LICENSE-APACHE']) copyFileSync(join(here, '..', name), join(directory, name))
-write(directory, { ...main, version, optionalDependencies: Object.fromEntries(Object.keys(SYSTEMS).map((system) => [`@onesight/${system}`, version])) })
+const PACKAGES = {
+  onesight: { optionalDependencies: Object.fromEntries(Object.keys(SYSTEMS).map((system) => [`@onesight/${system}`, version])) },
+  // The same with the name of the tool, for `npx 1sight create`.
+  '1sight': { dependencies: { onesight: version } },
+}
+for (const [name, more] of Object.entries(PACKAGES)) {
+  const directory = join(output, name)
+  cpSync(join(here, name), directory, { recursive: true })
+  for (const file of ['LICENSE-MIT', 'LICENSE-APACHE']) copyFileSync(join(here, '..', file), join(directory, file))
+  write(directory, { ...read(name), version, ...more })
+}

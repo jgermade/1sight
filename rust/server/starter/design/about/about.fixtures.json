@@ -1,0 +1,11 @@
+{
+  "default": {
+    "props": {
+      "name": { "$content": "layout.yml#name" },
+      "home": { "$content": "layout.yml#home" },
+      "about": { "$content": "layout.yml#about" },
+      "title": { "$content": "about.yml#title" },
+      "text": { "$content": "about.yml#text" }
+    }
+  }
+}

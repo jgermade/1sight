@@ -5,6 +5,7 @@ pub mod assets;
 pub mod brands;
 pub mod browser;
 pub mod content;
+pub mod create;
 pub mod entries;
 pub mod exports;
 pub mod files;

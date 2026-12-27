@@ -1,0 +1,3 @@
+
+/* The page, around everything. */
+body { margin: 0; background: var(--color-page); color: var(--color-ink); font: 17px/1.55 system-ui, sans-serif; }

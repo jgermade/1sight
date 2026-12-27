@@ -1,0 +1,5 @@
+title: This is another page
+text: Both pages share the header, which is a component too. Open "Structure" in the editor to see how they connect, and to add more.
+page:
+  title: About
+  description: What this project is about.

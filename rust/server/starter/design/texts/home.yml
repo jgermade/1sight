@@ -1,0 +1,16 @@
+title: Your first page is here
+lead: Click anything in the editor to change it. What you see is already the code of your project.
+action: See another page
+features:
+  - id: draw
+    title: Draw it once
+    text: This card is one component, used three times. Change one, and all of them change.
+  - id: words
+    title: Change the words
+    text: Double-click a text and write. The words are in their own files, ready to translate.
+  - id: colors
+    title: Choose your colors
+    text: Open "Design" in the editor. The colors and spaces are there, and every page uses them.
+page:
+  title: Home
+  description: The first page of a new project.
