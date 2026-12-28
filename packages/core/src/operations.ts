@@ -69,6 +69,7 @@ export type Operation =
       } | null
     }
   /** Changes what the view has in `views.json`. `null` takes one away. */
+  | { readonly op: 'setCode'; readonly code: string | null }
   | { readonly op: 'setView'; readonly settings: { readonly [Key in keyof ViewSettings]?: ViewSettings[Key] | null } }
   | { readonly op: 'setStart' }
   /** Creates or replaces a shared type. A member name ending in `?` is optional. */

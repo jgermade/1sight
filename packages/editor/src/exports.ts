@@ -31,7 +31,7 @@ export interface ViewCode extends CodeFile {
   readonly events: readonly string[]
   readonly missing: readonly string[]
   readonly needs_pages: boolean
-  /** Events that a script of the site has to hear. */
+  /** Events that nothing in the design hears, nor its code. */
   readonly outside: readonly string[]
 }
 export interface Exporting {
@@ -105,7 +105,7 @@ export function tasksOf(view: ViewCode): string[] {
     ...(facts.length > 0 ? [`Bring ${listOf(facts)}: now it shows the example.`] : []),
     ...(acts.length > 0 ? [`Say what ${listOf(acts)} ${acts.length === 1 ? 'does' : 'do'}.`] : []),
     ...(isBegun ? ['Its code is started. Finish it, and delete its first line.'] : []),
-    ...outside.map((event) => `A script of your site has to pick up "${event}", which it hears as "onesight:${event}". 1sight cannot see whether it is there.`),
+    ...outside.map((event) => `Say what "${event}" does. A script of your site can also hear it, as "onesight:${event}", but 1sight cannot see whether it is there.`),
   ]
 }
 

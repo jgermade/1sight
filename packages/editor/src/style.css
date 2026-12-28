@@ -473,6 +473,12 @@ ul { list-style: none; }
 .window.texts textarea { box-sizing: border-box; width: 100%; height: 56px; min-height: 0; }
 @media (max-width: 600px) { .window.texts li { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
 
+.window.code { width: min(860px, calc(100vw - 32px)); }
+.window.code textarea {
+  box-sizing: border-box; width: 100%; height: min(520px, 60dvh); padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+  font: 13px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; tab-size: 2; resize: vertical;
+}
+
 .mark.distance { border: 0 solid #333333; border-left-width: 1px; }
 .mark.distance.across { border-width: 1px 0 0; }
 .mark.distance span {

@@ -29,17 +29,21 @@ pub const TYPES: &str = "types.ts";
 const MAX_STEPS: usize = 200;
 
 /// Of a component, to know if somebody changed it.
-pub fn revision_of(ComponentSource { html, css, fixtures }: &ComponentSource) -> String {
-    revision_with(&[html, css, fixtures])
+pub fn revision_of(source: &ComponentSource) -> String {
+    revision_with(&texts_in(source))
+}
+
+/// Without code, it is the revision that it had before there was any.
+fn texts_in(ComponentSource { html, css, fixtures, code }: &ComponentSource) -> Vec<&str> {
+    [Some(html), Some(css), Some(fixtures), Some(code).filter(|code| !code.is_empty())].into_iter().flatten().map(String::as_str).collect()
 }
 
 /// The one of a component of a project. A view has also what it does.
 pub fn revision_in(project: &ProjectSource, name: &str) -> Option<String> {
     let source = project.components.get(name)?;
-    let ComponentSource { html, css, fixtures } = source;
     let views = parse_views(&project.views).unwrap_or_default();
     let does = views.views.get(name).and_then(|settings| serde_json::to_string(settings).ok());
-    Some(does.map_or_else(|| revision_of(source), |does| revision_with(&[html, css, fixtures, &does])))
+    Some(does.map_or_else(|| revision_of(source), |does| revision_with(&[texts_in(source), vec![&does]].concat())))
 }
 
 fn revision_with(texts: &[&str]) -> String {
@@ -593,7 +597,7 @@ fn place_of(file: &str, Layers { own, brand, .. }: &Layers) -> PathBuf {
 }
 
 /// The files of a component that have something, with their texts.
-pub fn parts_of<'a>(name: &'a str, ComponentSource { html, css, fixtures }: &'a ComponentSource) -> impl Iterator<Item = (String, &'a str)> {
-    let parts = [("html", html.as_str()), ("css", css), ("fixtures.json", fixtures)];
+pub fn parts_of<'a>(name: &'a str, ComponentSource { html, css, fixtures, code }: &'a ComponentSource) -> impl Iterator<Item = (String, &'a str)> {
+    let parts = [("html", html.as_str()), ("css", css), ("fixtures.json", fixtures), ("client.ts", code)];
     parts.into_iter().filter(|(_, text)| !text.is_empty()).map(move |(end, text)| (format!("{name}/{name}.{end}"), text))
 }

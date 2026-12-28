@@ -9,4 +9,4 @@ interface Props {
 }
 const { when, read } = Astro.props
 ---
-{read && <Fragment set:html={`<!--onesight-if ${inComment(read)}-->`} />}{when ? <slot /> : read ? <template data-onesight-away><slot /></template> : null}{read && <Fragment set:html="<!--/onesight-->" />}
+{read && <Fragment set:html={`<!--onesight-if ${inComment(read)}-->`} />}{when ? <slot /> : read ? <template data-onesight-away><slot /></template> : null}{read && <Fragment set:html={'<!--/onesight-->'} />}

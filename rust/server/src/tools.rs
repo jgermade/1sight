@@ -750,7 +750,7 @@ fn describe_exporting(Exporting { target, notes, views, shared, .. }: &Exporting
         }
         if !view.outside.is_empty() {
             asks.push(format!(
-                "; a script of the site has to hear: {}",
+                "; nothing says what happens with: {}. Write it with setCode, or a script of the site can hear it",
                 view.outside.iter().map(|event| format!("onesight:{event}")).collect::<Vec<_>>().join(", ")
             ));
         }
@@ -842,13 +842,15 @@ pub fn examples_of(project: &ProjectSource, component: &str, wanted: &[String], 
 }
 
 fn describe(project: &ProjectSource, name: &str, source: &ComponentSource) -> Vec<String> {
-    vec![
+    let code = (!source.code.is_empty()).then(|| section(&format!("{name}.client.ts"), &source.code));
+    let parts = vec![
         format!("revision: {}", revision_in(project, name).unwrap_or_default()),
         section(&format!("{name}.html"), &source.html),
         section("nodes", &outline_of(&source.html)),
         section(&format!("{name}.css"), &source.css),
         section(&format!("{name}.fixtures.json"), &source.fixtures),
-    ]
+    ];
+    parts.into_iter().chain(code).collect()
 }
 
 /// Longer lists would be more to read than the texts.

@@ -19,6 +19,7 @@ fn examples() -> ProjectSource {
             html: read(format!("{name}/{name}.html")),
             css: read(format!("{name}/{name}.css")),
             fixtures: read(format!("{name}/{name}.fixtures.json")),
+            ..ComponentSource::default()
         };
         (name, source)
     });
@@ -78,8 +79,12 @@ fn chart_problem(chart: &str, css: &str) -> Option<String> {
     let html = format!(
         "<template component=\"a-b\" props=\"sales: Sale[]; plain: number[]; share: number; name: string; top?: number\"><div>{chart}</div></template>"
     );
-    let source =
-        ComponentSource { html, css: css.into(), fixtures: r#"{ "default": { "props": { "sales": [], "plain": [], "share": 1, "name": "a" } } }"#.into() };
+    let source = ComponentSource {
+        html,
+        css: css.into(),
+        fixtures: r#"{ "default": { "props": { "sales": [], "plain": [], "share": 1, "name": "a" } } }"#.into(),
+        ..ComponentSource::default()
+    };
     let project =
         ProjectSource { types: types.into(), tokens: String::new(), views: String::new(), components: [("a-b".to_owned(), source)].into(), content: None };
     let problems = compile_project(&project).err().unwrap_or_default();
@@ -127,4 +132,19 @@ fn knows_what_a_chart_can_draw() {
         assert!(found.contains(problem), "{chart}: {found}");
     }
     assert!(chart_problem("", "div chart { color: red }").unwrap().contains("is an <svg>"));
+}
+
+#[test]
+fn the_code_of_a_view_follows_its_name_and_can_be_undone() {
+    let code = "import type { Handlers } from './ask-us.types'\n// ask-us stays, and https://acme.com/ask-us.types too\n";
+    let source = ComponentSource { html: "<template view=\"ask-us\"><p>a</p></template>\n".into(), code: code.into(), ..ComponentSource::default() };
+    let renamed = onesight_core::rename::rename_component_in(&source, "ask-us", "contact");
+    assert_eq!(renamed.code, code.replacen("ask-us", "contact", 1));
+
+    let with = ProjectSource { components: IndexMap::from([("ask-us".into(), source.clone())]), ..ProjectSource::default() };
+    let without =
+        ProjectSource { components: IndexMap::from([("ask-us".into(), ComponentSource { code: String::new(), ..source })]), ..ProjectSource::default() };
+    let edits = onesight_core::project::diff_projects(&without, &with);
+    assert_eq!(apply_edits(&without, &edits).as_ref(), Ok(&with));
+    assert_eq!(apply_edits(&with, &invert_edits(&edits)).as_ref(), Ok(&without));
 }

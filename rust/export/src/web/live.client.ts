@@ -6,6 +6,16 @@ type Values = Record<string, unknown>
 interface Shown { read: Read; show: (value: unknown) => void }
 let state: Values = {}
 let shown: Shown[] = []
+let view = ''
+let language = ''
+
+/** What the code of each view does with its events. With the transitions of Astro there can be several. */
+type Handler = (...given: unknown[]) => unknown
+const heard: Record<string, Readonly<Record<string, Handler | undefined>>> = {}
+/** The code of a view, which has what happens with its events in `on`. */
+export function hear(view: string, code: { readonly on?: object }): void {
+  heard[view] = (code.on ?? {}) as Record<string, Handler>
+}
 
 /** What the page shows now. */
 export const current = (): Readonly<Values> => state
@@ -27,6 +37,13 @@ function run(action: Action, event: Event): void {
   const from = event.currentTarget as Element
   const value = (read: Read | undefined): unknown => valueOf(read, from)
   if ('send' in action) {
+    const handler = heard[view]?.[action.send]
+    if (handler) {
+      if (event.type === 'submit') event.preventDefault()
+      const moment = { language, state, set, element: from, form: from.closest('form'), event }
+      void (action.value ? handler(value(action.value), moment) : handler(moment))
+      return
+    }
     const detail = { value: value(action.value), set }
     // Without anybody who takes care of it, the browser does what it does.
     if (!from.dispatchEvent(new CustomEvent(`onesight:${action.send}`, { detail, bubbles: true, cancelable: true }))) event.preventDefault()
@@ -115,6 +132,8 @@ function start(): void {
   if (!first || first === last) return
   last = first
   shown = []
+  view = first.dataset.view ?? ''
+  language = first.dataset.language ?? ''
   state = JSON.parse(first.textContent!) as Values
   scan(document.body)
 }

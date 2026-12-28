@@ -31,6 +31,10 @@
   $: flow = $raw(project.flow.find((item) => item.view === view))
   $: events = $raw([...model?.events.keys() ?? []])
 
+  $: hasCode = Boolean(source.components[view]?.code)
+  /** Something happens, and the design does nothing with it. */
+  $: isWaiting = events.some((event) => !Object.hasOwn(settings.on ?? {}, event))
+
   $: around = $raw(layoutsOf(source, project, view))
   $: layouts = $raw(layoutItems(source, project, view).map(({ tag }) => tag).filter((tag) => !around.some(({ name }) => name === tag)))
   let chosenLayout = ''
@@ -138,6 +142,7 @@
       @change="connectTo(event, $event.detail ?? undefined)"
     />
     <p :if="events.length === 0" class="hint">Nothing in it emits an event yet. Open it, select a button and choose where it goes.</p>
+    <button :if="hasCode || isWaiting" type="button" class="more" @click="$emit('code')">{{ hasCode ? 'Its code' : 'Write its code' }}</button>
   </section>
   <section class="group" aria-label="Properties">
     <div class="title"><h3>What it needs</h3><button type="button" :aria-expanded="isAdding" @click="isAdding = !isAdding">Add</button></div>

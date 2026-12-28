@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use indexmap::IndexMap;
 use onesight_core::content::ProjectContent;
 use onesight_core::operations::is_view;
-use onesight_core::project::{ComponentSource, ProjectSource};
+use onesight_core::project::{ComponentSource, ProjectSource, client_file};
 use onesight_core::validate::{is_component_name, is_view_name};
 use onesight_core::views::VIEWS;
 use serde_json::Value;
@@ -128,7 +128,9 @@ pub fn read_layer(directory: &Path) -> io::Result<Layer> {
         if html.is_empty() || !is_component_name(&name) && !is_view(&html) {
             continue;
         }
-        let source = ComponentSource { html, css: read(format!("{name}/{name}.css"))?, fixtures: read(format!("{name}/{name}.fixtures.json"))? };
+        // Only a view has code.
+        let code = if is_view(&html) { read(client_file(&name))? } else { String::new() };
+        let source = ComponentSource { html, css: read(format!("{name}/{name}.css"))?, fixtures: read(format!("{name}/{name}.fixtures.json"))?, code };
         components.insert(name, source);
     }
     Ok(Layer { types: read("types.ts".into())?, tokens: read("tokens.css".into())?, views: read(VIEWS.into())?, components })

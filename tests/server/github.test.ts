@@ -134,6 +134,22 @@ it('takes the fonts with the code, and leaves the style sheet of the user', asyn
   expect(github.read(ours, 'src/design/fonts.css')).toBe('/* mine */')
 })
 
+it('takes the code of a view with the design, and away with it', async () => {
+  const ana = await setUpWithGitHub()
+  github.commit('main', { 'README.md': 'site' })
+  await put(`${WEB}/onesight.json`, '{ "export": { "astro": { "as": "web" } } }')
+  await put(`${WEB}/ask/ask.html`, '<template view="ask"><form on-submit="send()"><button>Send</button></form></template>')
+  await put(`${WEB}/ask/ask.client.ts`, 'export const on = { send: () => {} }\n')
+  await ana.ask(API, { ...chosen, target: 'astro' })
+  expect((await ana.ask(`${API}/publish`, {})).status).toBe(200)
+  const ours = '1sight/acme-web'
+  expect(github.read(ours, 'src/design/ask/ask.client.ts')).toContain('send: () => {}')
+  await rm(join(folder, WEB, 'ask/ask.client.ts'))
+  expect((await ana.ask(`${API}/publish`, {})).json).toMatchObject({ deleted: 1 })
+  expect(github.files(ours)).not.toContain('src/design/ask/ask.client.ts')
+  expect(github.files(ours)).toContain('src/design/ask/ask.astro')
+})
+
 it('starts another one when the last one was merged', async () => {
   const ana = await setUpWithGitHub()
   await ana.ask(API, chosen)

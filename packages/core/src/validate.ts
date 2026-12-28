@@ -6,6 +6,8 @@ export interface ComponentSource {
   readonly css: string
   /** Text of the fixtures JSON. */
   readonly fixtures: string
+  /** Text of the code of a view, which runs in the browser, if it has any. */
+  readonly code?: string | undefined
 }
 
 export interface ProjectSource {

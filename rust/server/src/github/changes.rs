@@ -8,7 +8,7 @@ use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use indexmap::IndexMap;
 use onesight_core::model::{CompiledProject, compile_project};
-use onesight_core::project::ProjectSource;
+use onesight_core::project::{ProjectSource, client_file};
 use onesight_core::validate::is_view_name;
 use onesight_export::Target;
 use ring::digest::{SHA1_FOR_LEGACY_USE_ONLY, digest};
@@ -254,7 +254,10 @@ fn changes_for(design: &Design, place: &Place, target: Target, settings: &Export
         let Some(name) = path.strip_prefix(&format!("{to}/")).filter(|_| !wanted.contains_key(path)) else { continue };
         let is_gone = match name.split('/').collect::<Vec<_>>()[..] {
             [_] => is_own(&branch.content(path)?.unwrap_or_default()),
-            [folder, _] if is_view_name(folder) && !design.project.components.contains_key(folder) => is_of(&branch.content(path)?.unwrap_or_default(), folder),
+            // The code can go away alone.
+            [folder, _] if is_view_name(folder) && (!design.project.components.contains_key(folder) || name == client_file(folder)) => {
+                is_of(&branch.content(path)?.unwrap_or_default(), folder)
+            }
             _ => false,
         };
         if is_gone {

@@ -8,7 +8,7 @@ use onesight_core::model::{CompiledProject, pascal_case};
 use onesight_core::project::ProjectSource;
 
 use crate::addresses::{AddressKind, AddressOptions, print_addresses};
-use crate::pages::{CodeTypes, Page, add_data, add_types, languages_of, needs_pages, pages_of, unheard, warn_of_examples};
+use crate::pages::{CodeTypes, Page, add_data, add_types, languages_of, needs_pages, pages_of, print_handlers, unheard_in_web, warn_of_examples};
 use crate::{ExportResult, astro};
 
 #[derive(Clone, Copy, Debug)]
@@ -23,9 +23,24 @@ pub struct WebOptions<'a> {
     pub with_code: &'a IndexSet<String>,
 }
 
+/// What the code of the browser takes with each event.
+const MOMENT: &str = r"/** What the code of the browser takes with each event. */
+export interface Moment {
+  language: Language
+  /** What the page showed when it happened. */
+  readonly state: Readonly<State>
+  /** Changes what the page shows. */
+  set: (values: Partial<State>) => void
+  /** Where it happened, and the form that it is of. */
+  element: HTMLElement
+  form: HTMLFormElement | null
+  event: Event
+}
+";
+
 /// The files of the components, and the ones that make a web of the views.
 pub fn export(project: &CompiledProject, source: &ProjectSource, options: WebOptions) -> Result<ExportResult, FormatError> {
-    let mut result = astro::export(project, true)?;
+    let mut result = astro::export(project, Some(source))?;
     let languages = languages_of(source);
     let pages = pages_of(project);
     result.files.insert(
@@ -54,12 +69,16 @@ pub fn export(project: &CompiledProject, source: &ProjectSource, options: WebOpt
         shared_imports: "address, Alternate, Language, View",
         context: &format!("address: typeof address; {alternates}"),
         shared_context: &format!("view: View; address: typeof address; {alternates}"),
+        has_state: true,
     };
-    add_types(&mut result, &pages, &types, |_, _| {
+    add_types(&mut result, &pages, &types, |page, names| {
+        let about =
+            format!("What the browser does with the events that `views.json` does not say: `export const on: Handlers`, in the code of {}.", page.model.name);
+        let handlers = MOMENT.to_owned() + &print_handlers(page, names, &about, "moment: Moment");
         if options.is_server {
-            return String::new();
+            return handlers;
         }
-        "/** Which pages there are, when its address has params. */\nexport type Pages = (web: Pick<Context, 'language' | 'address'>) => Params[] | Promise<Params[]>\n".into()
+        "/** Which pages there are, when its address has params. */\nexport type Pages = (web: Pick<Context, 'language' | 'address'>) => Params[] | Promise<Params[]>\n".to_owned() + &handlers
     });
     warn_of_examples(&mut result, source, &pages, options.with_code);
     for page in pages.iter().filter(|page| !options.with_code.contains(&page.model.name)) {
@@ -71,10 +90,10 @@ pub fn export(project: &CompiledProject, source: &ProjectSource, options: WebOpt
         }
     }
     for page in &pages {
-        let lost: Vec<String> = unheard(page).iter().map(|event| format!("\"{event}\"")).collect();
+        let lost: Vec<String> = unheard_in_web(source, page).iter().map(|event| format!("\"{event}\"")).collect();
         if !lost.is_empty() {
             result.warnings.push(format!(
-                "{}: nothing in the design says what {} does. A script of the site can hear it, as \"onesight:<event>\".",
+                "{}: nothing in the design says what {} does. Write it in the code of the view, or a script of the site can hear it, as \"onesight:<event>\".",
                 page.model.name,
                 lost.join(", ")
             ));

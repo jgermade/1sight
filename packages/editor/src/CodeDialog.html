@@ -1,0 +1,39 @@
+<!-- The code of a view. What is written is saved when it closes. -->
+<script :setup="{ view, saved, first, draft, problem }: Props" lang="ts">
+  interface Props {
+    view: string
+    /** The code that it has. */
+    saved: string
+    /** How it can begin, if it has none. */
+    first: string
+    /** What was not saved the last time, and why. */
+    draft: string | undefined
+    problem: string | undefined
+  }
+
+  const CloseButton = await import('./CloseButton.html')
+  const { openDialog } = await import('./dialog')
+
+  const shown = draft ?? (saved || first)
+  /** To open it and close it changes nothing. */
+  const close = (): void => {
+    const now = $self('textarea')?.value ?? shown
+    $emit('close', now === (saved || first) ? undefined : now)
+  }
+
+  await $mounted()
+  openDialog($self('dialog'), close)
+  const field = $self('textarea')
+  field?.setSelectionRange(0, 0)
+  field?.focus()
+</script>
+
+<dialog class="window code" :aria-label="`Code of ${view}`" @keydown="$event.stopPropagation()">
+  <header>
+    <h2>Code of {{ view }}</h2>
+    <CloseButton label="Save and close" />
+  </header>
+  <p :if="problem" class="alert" role="alert">{{ problem }}</p>
+  <p class="hint">It runs in the browser of who visits the web, not here. Everybody can read it, so it cannot have keys. For a message, change the state with <code>set()</code> and leave its text in the design.</p>
+  <textarea :value="shown" :aria-label="`Code of ${view}, in TypeScript`" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+</dialog>

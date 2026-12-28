@@ -68,6 +68,25 @@ describe('MCP server', () => {
     expect(wrong.text).toContain('there is no view "none"')
   })
 
+  it('writes the code of a view, which goes with it', async () => {
+    const code = "import type { Handlers } from './ask-us.types'\n\nexport const on: Handlers = { send: ({ set }) => set({}) }"
+    const made = await call('apply_ops', { component: 'ask-us', ops: [
+      { op: 'create', view: true, html: '<form on-submit="send()"><button>Send</button></form>' },
+      { op: 'setCode', code },
+    ] })
+    expect(made.failed, made.text).toBe(false)
+    expect(made.text).toContain(`--- ask-us.client.ts ---\n${code}`)
+    expect(await read('ask-us/ask-us.client.ts')).toBe(`${code}\n`)
+    const other = await call('apply_ops', { component: 'ask-us', revision: revision(made.text), ops: [{ op: 'setCode', code: `${code}\n// More` }] })
+    expect(revision(other.text)).not.toBe(revision(made.text))
+    const gone = await call('apply_ops', { component: 'ask-us', revision: revision(other.text), ops: [{ op: 'setCode', code: null }] })
+    expect(gone.text).not.toContain('client.ts ---')
+    await expect(read('ask-us/ask-us.client.ts')).rejects.toThrow()
+    const list = await call('read_component', { name: 'user-list', component: 'user-list' })
+    const wrong = await call('apply_ops', { component: 'user-list', revision: revision(list.text), ops: [{ op: 'setCode', code }] })
+    expect(wrong.text).toContain('There is no view "user-list"')
+  })
+
   it('lists components with types and tokens', async () => {
     const { text } = await call('list_components')
     expect(text).toContain("app-button\n  props: variant: 'primary' | 'secondary' = 'primary'; size:")
