@@ -163,7 +163,7 @@
     </div>
     <details :if="given.length > 0" class="of-layout">
       <summary>{{ given.length }} more for {{ around.map(({ name }) => name).join(' and ') }}</summary>
-      <p class="hint">{{ given.map(({ name }) => name).join(', ') }}. The code of all the views can give them once: see Integration.</p>
+      <p class="hint">{{ given.map(({ name }) => name).join(', ') }}. The code of all the views can give them once: see Export.</p>
     </details>
     <p :if="model?.props.length === 0 && !isAdding" class="hint">Nothing. A component that needs data brings it when it is inserted.</p>
   </section>

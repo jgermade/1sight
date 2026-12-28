@@ -809,6 +809,8 @@ a.home-link:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
 .over-dialog > .window h2 { font-size: 15px; }
 .window h2 { font-size: 18px; }
 .window h3 { margin: 24px 0 4px; font-size: 14px; }
+.window h4 { margin: 14px 0 0; font-size: 13px; }
+.window .given { margin: 0; padding: 0; list-style: none; }
 .window .hint { margin: 0 0 10px; }
 .window .wanted { margin: 0 0 16px; font-weight: 600; overflow-wrap: anywhere; }
 .window [aria-label='Version'] h3 { margin-top: 0; }
@@ -833,8 +835,6 @@ a.home-link:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
 .app.alone { grid-template-columns: minmax(0, 1fr); }
 .app.alone > aside { display: none; }
 .integration > * { width: min(860px, 100%); margin-inline: auto; }
-.integration > .welcome { width: min(420px, 90%); }
-.integration > .welcome .action { width: 100%; margin-top: 8px; padding: 9px 12px; }
 .export { display: grid; gap: 14px; margin-bottom: 16px; padding: 18px 20px; border-radius: 14px; background: var(--panel); box-shadow: var(--lift); }
 .export > header { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .export h2 { margin: 0; font-size: 18px; }
@@ -842,26 +842,18 @@ a.home-link:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
 .shapes button { align-content: start; display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: start; }
 .shapes button span { color: var(--muted); font-size: 12px; }
 .shapes button[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
-.places { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px 20px; }
 .export .value { grid-template-columns: 110px minmax(0, 1fr); }
 .export .options { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .export .options label { display: flex; gap: 6px; align-items: center; }
 .codes { display: grid; margin: 0; padding: 0; list-style: none; }
-.codes li { display: grid; grid-template-columns: 150px 100px minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
-.codes code { max-width: 320px; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }
+.codes li { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.codes code { font-size: 12px; overflow-wrap: anywhere; }
 .codes .view-name { display: flex; gap: 6px; align-items: center; padding: 0; border: 0; background: none; font-weight: 600; text-align: start; }
 .codes .view-name:hover { color: var(--accent); }
-.state { justify-self: start; padding: 1px 8px; border-radius: 99px; background: var(--surface); color: var(--muted); font-size: 12px; white-space: nowrap; }
-.state.missing { background: var(--alert); color: var(--text); }
-.state.ready { background: var(--accent-soft); color: var(--accent); }
-.asked { display: flex; flex-wrap: wrap; gap: 4px; }
-.asked .need { padding: 1px 7px; border-radius: 6px; background: var(--surface); color: var(--muted); font-size: 12px; }
-.asked .need.missing { outline: 1px dashed var(--muted); color: var(--text); }
 .notes summary { color: var(--muted); }
 .notes ul { margin: 6px 0 0; padding-left: 18px; font-size: 12px; }
 .integration > .adds { display: block; width: auto; }
 @media (max-width: 760px) { .codes li { grid-template-columns: minmax(0, 1fr) auto; } }
-.codes .state:not(.missing) ~ .action:not(:hover) { background: none; color: var(--muted); }
 .insides { align-items: start; }
 .insides > span { padding-top: 5px; }
 .insides > :not(:first-child) { grid-column: 2; }
@@ -882,12 +874,18 @@ a.home-link:hover { box-shadow: 0 0 0 3px var(--accent-soft); }
 .destination h4 { margin: 0; font-size: 14px; }
 .destination p { margin: 0; }
 .github .pull { display: inline-block; text-decoration: none; }
-.github details > .places { margin: 12px 0; }
 .github a:not(.action), .person a:not(.action), .done a { color: var(--text); }
 .connect { display: grid; gap: 12px; }
-.connect > label { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; align-items: center; color: var(--muted); }
+.connect label { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; align-items: center; color: var(--muted); }
 .connect :is(input, select) { padding: 6px 8px; border: 0; border-radius: 7px; background: var(--surface); color: var(--text); }
 .alert.done { background: var(--panel); color: var(--text); }
-.integration .inline { padding: 0; border: 0; background: none; color: var(--text); text-decoration: underline; }
+.tasks { display: grid; gap: 2px; }
+.tasks small { color: var(--muted); }
+.export .codes { margin: 0; padding: 0; font-size: inherit; }
+.does { display: flex; flex-wrap: wrap; gap: 8px; }
+.account { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.account > .person { min-height: 0; border: 0; }
+.account fieldset { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; border: 0; }
+.account legend { padding: 0 0 4px; color: var(--muted); font-size: 12px; }
 .allowed { display: flex; gap: 8px; align-items: start; }
 .allowed small { display: block; color: var(--muted); }

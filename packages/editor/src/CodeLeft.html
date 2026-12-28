@@ -1,0 +1,48 @@
+<!-- What somebody has to write for an export to work with real data, and where that code goes. -->
+<script :setup="{ exporting }: { exporting: Exporting }" lang="ts">
+  import type { CodeFile, CodeState, Exporting } from './exports'
+
+  const AppIcon = await import('./AppIcon.html')
+  const { beginCode, isLeft, stateOf, STATES, tasksOf } = await import('./exports')
+
+  let problem = ''
+  const begin = async (view: string | undefined): Promise<void> => {
+    problem = await beginCode(exporting.target, view) ?? ''
+    $emit('begun')
+  }
+  const sharedState = ({ exists, is_unfinished, is_waiting }: CodeFile): CodeState => (exists ? is_unfinished ? 'started' : 'ready' : is_waiting ? 'waiting' : 'none')
+  $: left = $raw(exporting.views.filter(isLeft))
+  $: others = $raw(exporting.views.filter((one) => !isLeft(one)))
+</script>
+
+<h3>What is left to code</h3>
+<p :if="problem" class="alert" role="alert">{{ problem }}</p>
+<p :if="exporting.settings.as === 'components'" class="hint">Your code puts the components together, in your site.</p>
+<p :elseif="left.length === 0" class="hint">No code is needed.</p>
+<ul :if="left.length > 0" class="codes" aria-label="What is left to code">
+  <li :each="one in left" :key="one.view">
+    <button type="button" class="view-name" title="Open it" @click="$emit('open', one.view)"><AppIcon name="page" />{{ one.view }}</button>
+    <span class="tasks">
+      <span :each="task in tasksOf(one)" :key="task">{{ task }}</span>
+      <small :if="stateOf(one) !== 'none'">{{ one.exists ? 'It is in' : one.is_waiting ? 'With the next Publish, it will be in' : 'It goes in' }} <code>{{ one.file }}</code></small>
+    </span>
+    <button :if="exporting.has_place && !one.exists && !one.is_waiting && stateOf(one) !== 'none'" type="button" class="action" :aria-label="`Start the code of ${one.view}`" title="A first version of the file, once. Then it is yours" @click="begin(one.view)">Start its code</button>
+  </li>
+</ul>
+<p :if="left.length > 0 && !exporting.has_place" class="hint">That code is of your site. Choose above where the design goes, and 1sight can start it.</p>
+<details :if="exporting.settings.as !== 'components' && exporting.has_place" class="notes">
+  <summary>Add code to other pages</summary>
+  <p class="hint">It lives in your site, next to what is exported. 1sight starts the file, and never changes it.</p>
+  <ul class="codes" aria-label="Code of the other pages">
+    <li :each="shared in exporting.shared ? [exporting.shared] : []" :key="'shared'">
+      <b>All the pages</b>
+      <span class="tasks"><span>Data that several need, such as the ones of a header.</span><small>{{ shared.exists || shared.is_waiting ? `${STATES[sharedState(shared)]}, in` : 'It would go in' }} <code>{{ shared.file }}</code></small></span>
+      <button :if="!shared.exists && !shared.is_waiting" type="button" class="action" aria-label="Start the code of all the pages" @click="begin(undefined)">Start its code</button>
+    </li>
+    <li :each="one in others" :key="one.view">
+      <button type="button" class="view-name" title="Open it" @click="$emit('open', one.view)"><AppIcon name="page" />{{ one.view }}</button>
+      <span class="tasks"><small :if="one.exists">{{ STATES[stateOf(one)] }}, in <code>{{ one.file }}</code></small></span>
+      <button :if="!one.exists && !one.is_waiting" type="button" class="action" :aria-label="`Start the code of ${one.view}`" @click="begin(one.view)">Start its code</button>
+    </li>
+  </ul>
+</details>

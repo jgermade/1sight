@@ -62,6 +62,11 @@
       const found = JSON.parse(text) as { name: string; account: typeof account; projects: Project[]; entries: Entry[] }
       projects = found.projects
       account = found.account
+      // GitHub sends here who has just added an account of it.
+      if (account?.isAdmin && new URLSearchParams(location.search).has('installation_id')) {
+        history.replaceState(null, '', location.pathname)
+        dialog = 'server'
+      }
       entries = found.entries
       document.title = `${found.name} · 1sight`
       await Promise.all(found.entries.map(async (entry) => {

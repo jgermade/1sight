@@ -129,7 +129,7 @@ rust/target/release/onesight ~/designs --serve --url https://design.example.com
 - Without an administrator, it prints a code when it starts, valid for an hour, to make one and to set the mail server.
 - To enter: a code by mail or a passkey. A session lasts 30 days.
 - An administrator confirms again (`accounts/confirm.rs`) what outlasts the session, leaves somebody out or decides where the codes go: who is an administrator, deleting an
-  account, the mail, the app of GitHub, how to confirm, updating, and for themselves a passkey or a new token. The other administrators get a mail. Leaving and deleting a token
+  account, the mail, the connection with GitHub and its accounts, how to confirm, updating, and for themselves a passkey or a new token. The other administrators get a mail. Leaving and deleting a token
   never ask, because they have to be immediate. `onesight <directory> --no-confirm` is for who cannot confirm.
 - In each project, an **editor** changes everything in it, and an **owner** also its people and its name, and deletes it. An **administrator** creates the
   projects and is as an owner in all of them. What is in no project is only for administrators.
@@ -141,11 +141,15 @@ rust/target/release/onesight ~/designs --serve --url https://design.example.com
   version does not start, Helm goes back, and `backup.rs` brings back the accounts of before if they had changed.
   - `ONESIGHT_UPDATE_CHECK=off` does not look for versions, as in the tests. `ONESIGHT_RELEASES` and `ONESIGHT_KUBERNETES` change the addresses, for the tests, which have a false cluster.
 - In Export, a design goes to GitHub as a pull request (`rust/server/src/github`, `accounts/github.rs`): the exported code and the images that it uses.
-  - It enters with an app of GitHub that an administrator makes in Server (its key makes tokens of an hour, for one repository), or with a token
-    that an owner gives for their project. Both are in `accounts.db`, and the browser never gets them back. Only administrators choose a repository
-    of the app, because it can be of another project. Editors can publish. Assistants too, with `publish` of MCP, if an owner allows it for that design (off at first).
+  - The server has one connection: an app of GitHub that an administrator makes in Server. Its key makes tokens of an hour, for one repository. It is in `accounts.db`,
+    and the browser never gets it back. The app is public, to be in several accounts and organizations, so **anybody can install it: only the accounts that an administrator
+    lets in can be used**, by their id, as a name can be of somebody else later. The one that has the app is in from the beginning.
+  - Each account is for the owners of some projects, who choose the repository of a design in Export. Administrators can choose any. What an owner chose stops when the
+    project loses the account, and what an administrator chose does not.
+  - Projects could give a token of their own before. The designs that have one go on until somebody changes them, and no new one is taken.
+  - Editors can publish. Assistants too, with `publish` of MCP, if an owner allows it for that design (off at first).
   - It writes only in a branch `1sight/…` and never over what others did. It deletes only what it exported, and does not touch `*.code.ts`.
-  - "Integration" reads those files from the repository when the export has no directory. The ones that it begins go with the next pull request.
+  - "Export" reads those files from the repository when the export has no directory. The ones that it begins go with the next pull request.
   - `ONESIGHT_GITHUB_API` changes the address of the API, for the tests. GitHub Enterprise is not supported.
 
 In the code and in the MCP tools, `project` is what the core works with: one app with what it takes from its brand.
@@ -310,11 +314,11 @@ where its props come from. "Go to", in the panel of an element, connects it: a l
 props that it needs, with its example, and its events. "Try" goes through the app with the examples as data: the user's code does not run, and nothing is saved.
 
 "Export" says what the design becomes and where it goes: the frameworks of `export`, in `onesight.json`, and whether each one gets the components, a web or an application.
-An export without `to` is written nowhere: it is downloaded as a `.zip`, with the images that it uses, or published in GitHub. "Integration" shows what each view asks of the
-user's code, which is the data that only has an example and the events that nothing hears, and what is lost in that framework. "Start its code" writes the first
+An export without `to` is written nowhere: it is downloaded as a `.zip`, with the images that it uses, or published in GitHub. "What is left to code", in it, has
+only the views that need something of the user's code: the data that only has an example and the events that nothing hears. It says in which file of the site it goes. "Start its code" writes the first
 version of a file of code, once. While it keeps the comment of its first line, the export still counts the view as one without code.
 In the MCP server, `read_content` also says which components of the project can show each part of the texts, with the same rules as the editor
-(`rust/core/src/fitting.rs`). `read_exports` says what "Export" and "Integration" do and `set_export` changes it, with the same checks. A change can be undone in the editor. Starting a file of code is only in the editor.
+(`rust/core/src/fitting.rs`). `read_exports` says what "Export" does and `set_export` changes it, with the same checks. A change can be undone in the editor. Starting a file of code is only in the editor.
 `add_file` brings an image, a font, a video or a sound. A message is small, so it gives an address (`rust/server/src/uploads.rs`) to send the file with `curl`: it is for one
 file, for ten minutes, and it is the only thing that `--serve` takes without a session or a token. A token there is not read, because some programs send it to every address.
 `read_site` gives the fonts and the margin, and `set_font` and `set_margin` change them in `onesight.json`. A change can be undone in the editor, which has no panel for them yet.

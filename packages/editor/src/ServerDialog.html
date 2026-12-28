@@ -14,7 +14,14 @@
   let accounts: readonly Account[] = []
   let mail: Omit<MailServer, 'password'> | null | undefined
   let isMailSaved = false
-  let github: { name: string; url: string } | null | undefined
+  let github: { name: string; url: string; isPublic: boolean } | null | undefined
+  /** The accounts of GitHub: the ones that can be used, and the ones that have the app and nobody let in. */
+  interface GitHubAccount { readonly id: number; readonly login: string; readonly url: string | null; readonly projects: readonly string[] }
+  interface Given { readonly accounts: readonly GitHubAccount[]; readonly waiting: readonly { readonly id: number; readonly login: string }[]; readonly projects: readonly string[] }
+  let given: Given | undefined
+  let givenProblem = ''
+  /** The one of GitHub that is about to go. */
+  let outgoing: number | undefined
   let isUnplugging = false
   type Confirm = 'both' | 'passkey' | 'email'
   const CONFIRMS: readonly { value: Confirm; label: string }[] = [
@@ -45,7 +52,35 @@
     mail ??= found.mail
     github = found.github
     confirm = found.confirm
+    void loadGiven()
   }
+  /** Apart, as GitHub can take its time, or fail. */
+  const loadGiven = async (): Promise<void> => {
+    if (!github) {
+      given = undefined
+      return
+    }
+    try {
+      given = $raw(await ask<Given>('api/accounts/github/given'))
+      givenProblem = ''
+    } catch (error) {
+      givenProblem = (error as Error).message
+    }
+  }
+  // Accounts are added in GitHub, in another tab.
+  const onFocus = (): void => void loadGiven()
+  window.addEventListener('focus', onFocus)
+  $destroyed(() => window.removeEventListener('focus', onFocus))
+  const give = (id: number, projects: readonly string[]) => attempt(() => ask('api/accounts/github/given', { id, projects }))
+  const setProject = async ({ id, projects }: GitHubAccount, project: string, box: HTMLInputElement): Promise<void> => {
+    const isIn = box.checked
+    await give(id, isIn ? [...projects, project] : projects.filter((other) => other !== project))
+    if (problem) box.checked = !isIn
+  }
+  const takeBack = (id: number) => attempt(async () => {
+    outgoing = undefined
+    await ask('api/accounts/github/given/remove', { id })
+  })
   const setAdmin = async (email: string, isAdmin: boolean, input: HTMLInputElement): Promise<void> => {
     await attempt(() => ask('api/accounts', { email, isAdmin }))
     if (problem) input.checked = !isAdmin
@@ -105,7 +140,7 @@
     </li>
   </ul>
   <h3>Confirming</h3>
-  <p class="hint">Administrators confirm that it is them to update 1sight, to change who is an administrator, to delete an account, to change the mail or the app of GitHub, and for their passkeys and new tokens. The others get a mail.</p>
+  <p class="hint">Administrators confirm that it is them to update 1sight, to change who is an administrator, to delete an account, to change the mail or the connection with GitHub, and for their passkeys and new tokens. The others get a mail.</p>
   <PickOne label="How administrators confirm" :options="CONFIRMS" :now="confirm" :isDisabled="isBusy" @pick="setConfirm($event.detail)" />
   <h3>Mail</h3>
   <p class="hint">It sends the codes. When you save it, it sends you a mail to try it.</p>
@@ -115,15 +150,42 @@
     <p :if="isMailSaved" class="hint" role="status">It is saved, and you have a mail.</p>
   </form>
   <h3>GitHub</h3>
-  <p class="hint">With an app of GitHub, the designs go to their repositories as pull requests. Without it, each project can use a token of its own.</p>
-  <div :if="github" class="person">
-    <span><a :href="github.url" target="_blank" rel="noopener">{{ github.name }}</a></span>
-    <a class="action" :href="`${github.url}/installations/new`" target="_blank" rel="noopener">Choose its repositories</a>
-    <button :if="isUnplugging" type="button" class="action" :disabled="isBusy" @click="unplug()">Forget the app</button>
-    <span :else class="tools"><button type="button" aria-label="Forget the app of GitHub" title="Forget it. It is deleted in GitHub" @click="isUnplugging = true"><AppIcon name="trash" /></button></span>
+  <p class="hint">One connection for all the server. The designs go to their repositories as pull requests, and each one chooses its own in Export.</p>
+  <div :if="github" style="display: contents">
+    <div class="person">
+      <span><a :href="github.url" target="_blank" rel="noopener">{{ github.name }}</a><small>Connected</small></span>
+      <button :if="isUnplugging" type="button" class="action" :disabled="isBusy" @click="unplug()">Disconnect GitHub</button>
+      <span :else class="tools"><button type="button" aria-label="Disconnect GitHub" title="Disconnect it. The app is deleted in GitHub" @click="isUnplugging = true"><AppIcon name="trash" /></button></span>
+    </div>
+    <h4>Accounts and organizations</h4>
+    <p :if="givenProblem" class="alert" role="alert">{{ givenProblem }}</p>
+    <p :elseif="!given" class="hint">Asking GitHub…</p>
+    <ul :if="given" class="given" aria-label="Accounts of GitHub">
+      <li :each="account in given.accounts" :key="account.id" class="account">
+        <div class="person">
+          <span><b>{{ account.login }}</b><small :if="!account.url">It has not given any repository yet</small></span>
+          <a :if="account.url" class="action" :href="account.url" target="_blank" rel="noopener">Its repositories</a>
+          <a :else class="action" :href="`${github.url}/installations/new`" target="_blank" rel="noopener">Choose its repositories</a>
+          <button :if="outgoing === account.id" type="button" class="action" :disabled="isBusy" @click="takeBack(account.id)">Stop using {{ account.login }}</button>
+          <span :else class="tools"><button type="button" :aria-label="`Stop using ${account.login}`" title="Its designs cannot be published any more" @click="outgoing = account.id"><AppIcon name="trash" /></button></span>
+        </div>
+        <fieldset :if="given.projects.length > 0">
+          <legend>Its repositories are for the owners of</legend>
+          <label :each="project in given.projects" :key="project"><input type="checkbox" :checked="account.projects.includes(project)" :disabled="isBusy" @change="setProject(account, project, $event.target)"> {{ project }}</label>
+        </fieldset>
+      </li>
+      <li :each="account in given.waiting" :key="`waiting-${account.id}`" class="person">
+        <span><b>{{ account.login }}</b><small>It has the app. Add it only if you know whose it is</small></span>
+        <button type="button" class="action primary" :aria-label="`Add ${account.login}`" :disabled="isBusy" @click="give(account.id, [])">Add</button>
+      </li>
+    </ul>
+    <p class="hint">Administrators can choose any of these repositories.</p>
+    <p><a class="action link" :href="`${github.url}/installations/new`" target="_blank" rel="noopener">Add another account</a></p>
+    <p :if="!github.isPublic && given && given.accounts.length + given.waiting.length < 2" class="hint">This app was made when it could only be in one account. To add others, open <a :href="github.url" target="_blank" rel="noopener">its page</a>, and in App settings, Advanced, make it public.</p>
   </div>
   <form :elseif="github === null" class="form" aria-label="GitHub" @submit.prevent="makeApp">
     <label>Organization <input name="organization" placeholder="Empty for your own account" autocomplete="off" spellcheck="false"></label>
+    <p class="hint">Who has the connection. You can add more accounts and organizations later.</p>
     <button type="submit" class="action primary" :disabled="isBusy">Connect GitHub</button>
   </form>
 </dialog>

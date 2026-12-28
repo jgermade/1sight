@@ -5,23 +5,38 @@
 
   const ValueField = await import('./ValueField.html')
   const ExportFields = await import('./ExportFields.html')
+  const CodeLeft = await import('./CodeLeft.html')
   const GitHubPlace = await import('./GitHubPlace.html')
   const { download, readIntegration, TARGETS, written } = await import('./exports')
   const { derivedIn } = await import('./derive')
   const derived = derivedIn($destroyed)
 
+  const place = derived(() => github.state.value?.place)
   let found: Integration | undefined
+  /** With the code that is in GitHub, which takes longer. */
+  let coded: Integration | undefined
+  let codeProblem = ''
   const read = (() => {
     let latest = 0
     return async (..._: readonly unknown[]): Promise<void> => {
       const turn = ++latest
       const next = (await readIntegration()).found
-      if (next && turn === latest) found = $raw(next)
+      // A slower, older answer must not replace a newer one.
+      if (!next || turn !== latest) return
+      found = $raw(next)
+      const isThere = place.value && next.targets.some(({ target, settings }) => target === place.value?.target && !settings.to)
+      const whole = isThere ? await readIntegration(true) : { found: next }
+      if (!whole.found || turn !== latest) return
+      coded = $raw(whole.found)
+      codeProblem = whole.problem ?? ''
     }
   })()
-  $: read(turn)
+  $: read(turn, place.value)
+  // The code is written outside of here.
+  const onFocus = (): void => void read()
+  window.addEventListener('focus', onFocus)
+  $destroyed(() => window.removeEventListener('focus', onFocus))
 
-  const place = derived(() => github.state.value?.place)
   $: targets = $raw(found?.targets ?? [])
   $: others = $raw((Object.keys(TARGETS) as Target[]).filter((name) => !targets.some(({ target }) => target === name)))
   /** Only one of them goes to GitHub. */
@@ -81,6 +96,8 @@
         <p class="hint">The code and its images, as they go in a site.</p>
       </section>
     </div>
+    <p :if="codeProblem && it.target === place.value?.target" class="alert" role="alert">{{ codeProblem }}</p>
+    <CodeLeft :each="one in (coded?.targets ?? []).filter(({ target }) => target === it.target)" :key="one.target" :exporting="one" @open="$emit('open', $event.detail)" @begun="read()" />
     <details :if="it.notes.length > 0" class="notes">
       <summary>{{ it.notes.length === 1 ? 'One thing' : `${it.notes.length} things` }} to know</summary>
       <ul><li :each="note, index in it.notes" :key="index">{{ note }}</li></ul>

@@ -122,8 +122,37 @@ pub struct App {
     pub name: String,
     /// Its page in GitHub.
     pub url: String,
+    /// Whether it was made to be in several accounts. The first ones could only be in the one that has them.
+    #[serde(default)]
+    pub is_public: bool,
     /// With what it says who it is. It is not given to the browser.
     key: String,
+}
+
+/// Somebody that gave repositories to the app: a person or an organization.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Owner {
+    /// The name can change, and be of somebody else later.
+    pub id: u64,
+    pub login: String,
+}
+
+/// The app in the account of an owner.
+pub struct Installation {
+    id: u64,
+    pub owner: Owner,
+    /// Where its repositories are chosen.
+    pub url: String,
+    is_suspended: bool,
+}
+
+fn owner_in(json: &Value) -> Option<Owner> {
+    Some(Owner { id: json["id"].as_u64()?, login: json["login"].as_str()?.into() })
+}
+
+fn installation_in(json: &Value) -> Option<Installation> {
+    let url = json["html_url"].as_str().filter(|url| url.starts_with("https://")).unwrap_or_default();
+    Some(Installation { id: json["id"].as_u64()?, owner: owner_in(&json["account"])?, url: url.into(), is_suspended: !json["suspended_at"].is_null() })
 }
 
 impl App {
@@ -135,7 +164,7 @@ impl App {
         let made = Client::new(None).send("POST", &format!("/app-manifests/{code}/conversions"), &json!({}))?;
         let text = |name: &str| made[name].as_str().map(String::from).ok_or_else(|| failure(format!("GitHub did not give the {name} of the app.")));
         let id = made["id"].as_u64().ok_or_else(|| failure("GitHub did not give the app."))?;
-        let app = Self { id, name: text("name")?, url: text("html_url")?, key: text("pem")? };
+        let app = Self { id, name: text("name")?, url: text("html_url")?, is_public: true, key: text("pem")? };
         if !app.url.starts_with("https://") {
             return Err(failure("GitHub did not give the page of the app."));
         }
@@ -162,22 +191,43 @@ impl App {
         Ok(Client::new(Some(self.sign()?)))
     }
 
-    /// Only for a repository, and for an hour.
-    pub fn client_for(&self, repository: &str) -> Result<Client> {
+    /// Only for a repository, and for an hour. `can` says whether the account that has it can be used: anybody can install the app.
+    pub fn client_for(&self, repository: &str, can: impl FnOnce(&Owner) -> bool) -> Result<Client> {
         let client = self.client()?;
-        let Some(place) = client.find(&format!("/repos/{repository}/installation"))? else {
-            return Err(failure(format!("The app of GitHub cannot enter in {repository}. Give it that repository in {}/installations/new", self.url)));
+        let place = client.find(&format!("/repos/{repository}/installation"))?;
+        let Some(place) = place.as_ref().and_then(installation_in).filter(|place| can(&place.owner)) else {
+            return Err(failure(format!("The project cannot use {repository}. An administrator can give it, in Server.")));
         };
         let name = repository.split_once('/').map(|(_, name)| name);
-        token_of(&client, &place["id"], &json!({ "repositories": [name] }))
+        token_of(&client, place.id, &json!({ "repositories": [name] }))
     }
 
-    /// Every repository that somebody gave to the app.
-    pub fn repositories(&self) -> Result<Vec<String>> {
+    /// Who has the app, which is not always who made it here.
+    pub fn owner(&self) -> Result<Owner> {
+        owner_in(&self.client()?.get("/app")?["owner"]).ok_or_else(|| failure("GitHub did not say of whom the app is."))
+    }
+
+    /// Everybody that installed the app, also who was not asked to.
+    pub fn installations(&self) -> Result<Vec<Installation>> {
         let client = self.client()?;
         let mut found = Vec::new();
-        for place in client.get("/app/installations?per_page=100")?.as_array().into_iter().flatten() {
-            let inside = token_of(&client, &place["id"], &json!({}))?;
+        for page in 1..=10 {
+            let answer = client.get(&format!("/app/installations?per_page=100&page={page}"))?;
+            let places = answer.as_array().map(Vec::as_slice).unwrap_or_default();
+            found.extend(places.iter().filter_map(installation_in));
+            if places.len() < 100 {
+                break;
+            }
+        }
+        Ok(found)
+    }
+
+    /// Every repository that the owners that can be used gave to the app.
+    pub fn repositories(&self, can: impl Fn(&Owner) -> bool) -> Result<Vec<String>> {
+        let client = self.client()?;
+        let mut found = Vec::new();
+        for place in self.installations()?.into_iter().filter(|place| !place.is_suspended && can(&place.owner)) {
+            let inside = token_of(&client, place.id, &json!({}))?;
             for page in 1..=10 {
                 let answer = inside.get(&format!("/installation/repositories?per_page=100&page={page}"))?;
                 let names = answer["repositories"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -192,7 +242,7 @@ impl App {
     }
 }
 
-fn token_of(client: &Client, place: &Value, limits: &Value) -> Result<Client> {
+fn token_of(client: &Client, place: u64, limits: &Value) -> Result<Client> {
     let answer = client.send("POST", &format!("/app/installations/{place}/access_tokens"), limits)?;
     let token = answer["token"].as_str().ok_or_else(|| failure("GitHub did not give a token to the app."))?;
     Ok(Client::new(Some(token.into())))
