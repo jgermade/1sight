@@ -46,14 +46,14 @@ it('exports an application, and begins the code of its views', async () => {
   await vue.getByRole('button', { name: /^Application/ }).click()
   const item = (name: string) => vue.getByRole('listitem').filter({ has: page.getByRole('button', { name, exact: true }) })
   await expect.poll(settings).toMatchObject({ export: { vue: { as: 'application' } } })
-  await mode('Integration').click()
-  await item('team').getByText('Needs code', { exact: true }).waitFor()
-  await item('team').locator('.need').first().hover()
+  const left = vue.getByRole('list', { name: 'What is left to code' })
+  await left.getByText('Bring "name": now it shows the example.').waitFor()
+  await left.getByText('Say what "leave" does.').waitFor()
+  await left.getByText('It goes in src/design/team/team.code.ts').waitFor()
+  // Only what somebody has to do.
+  expect(await left.getByRole('listitem').count()).toBe(1)
   expect(await settings()).toMatchObject({ export: { vue: { to: '../src/design', as: 'application' } } })
-  expect(await item('team').locator('.need').allInnerTexts()).toEqual(['name', 'leave()'])
-  expect(await item('about').locator('.state').innerText()).toBe('Needs no code')
 
-  await mode('Export').click()
   await vue.getByRole('button', { name: /^With addresses/ }).click()
   await expect.poll(settings).toEqual({ margin: 0, export: { vue: { to: '../src/design', as: 'application', router: 'history' } } })
   await vue.getByLabel('A slash at the end of the addresses').click()
@@ -64,18 +64,19 @@ it('exports an application, and begins the code of its views', async () => {
   // What it does not need any more goes away.
   await expect.poll(() => read('src/design/addresses.ts')).toBeUndefined()
 
-  await mode('Integration').click()
   await vue.getByRole('button', { name: 'Start the code of team' }).click()
-  await item('team').getByText('Started').waitFor()
+  await left.getByText('Its code is started').waitFor()
   const code = (await read('src/design/team/team.code.ts'))!
   expect(code).toContain("import type { Handlers, Load } from './team.types'")
   expect(code).toContain('  leave: async ({ params, data, actions }) => {},')
   // Someone writes it, and comes back.
   await write('src/design/team/team.code.ts', code.slice(code.indexOf('\n') + 1))
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await item('team').getByText('Ready').waitFor()
+  await vue.getByText('No code is needed.').waitFor()
+  await vue.getByText('Add code to other pages').click()
+  await item('team').getByText('Ready, in src/design/team/team.code.ts').waitFor()
 
-  await vue.getByRole('button', { name: 'Start the code of all the views' }).click()
+  await vue.getByRole('button', { name: 'Start the code of all the pages' }).click()
   await expect.poll(() => read('src/design/shared.code.ts')).toContain("from './shared.types'")
   await item('team').getByRole('button', { name: 'team', exact: true }).click()
   await expect.poll(() => page.getByRole('heading', { level: 1 }).textContent()).toBe('team')
@@ -108,6 +109,7 @@ it('changes where the code goes, says why it cannot, and goes back', async () =>
   await astro.getByRole('button', { name: /^Made on each visit/ }).click()
   await expect.poll(settings).toEqual({ margin: 0, export: { astro: { to: '../src/web', as: 'web', render: 'server', endSlash: false } } })
   await expect.poll(() => read('src/web/web.ts')).toContain('function pageAt(')
+  await astro.getByText('which it hears as "onesight:leave"').waitFor()
   await astro.getByText(/things? to know/).click()
   await astro.getByText('nothing in the design says what "leave" does').waitFor()
   await astro.getByRole('button', { name: 'Stop exporting' }).click()

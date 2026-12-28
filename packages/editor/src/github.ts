@@ -5,8 +5,16 @@ import { Cell } from './derive'
 import type { Target } from './exports'
 
 export interface Pull { readonly url: string; readonly number: number }
+/** What there is to choose in a repository, and where the code would go. */
+export interface RepositoryInside {
+  readonly branch: string
+  readonly branches: readonly string[]
+  readonly directories: readonly string[]
+  readonly offered: { readonly to: string; readonly pages: string; readonly public: string }
+}
 /** Its directories are from the root of the repository. */
 export interface GitHubPlace {
+  /** The connection of the server, or a token of the project from before. */
   readonly with: 'app' | 'token'
   readonly repository: string
   readonly branch: string
@@ -20,16 +28,12 @@ export interface GitHubPlace {
 }
 export interface GitHubState {
   readonly place: GitHubPlace | null
-  /** Whether an administrator made an app of GitHub for the server. */
+  /** Whether the server is connected with GitHub. */
   readonly hasApp: boolean
-  readonly hasToken: boolean
   readonly isOwner: boolean
   readonly isAdmin: boolean
 }
 export interface Published { readonly pull: Pull | null; readonly written: number; readonly deleted: number; readonly isNew: boolean }
-
-/** The page of GitHub that makes a token with what 1sight needs. The person chooses there the repository. */
-export const NEW_TOKEN = 'https://github.com/settings/personal-access-tokens/new?name=1sight&description=Pull+requests+with+the+code+of+a+design&contents=write&pull_requests=write'
 
 const files = (count: number, what: string): string => `${count} ${count === 1 ? 'file' : 'files'} ${what}`
 function describe({ pull, written, deleted, isNew }: Published): string {

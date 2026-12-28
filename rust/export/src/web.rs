@@ -8,7 +8,7 @@ use onesight_core::model::{CompiledProject, pascal_case};
 use onesight_core::project::ProjectSource;
 
 use crate::addresses::{AddressKind, AddressOptions, print_addresses};
-use crate::pages::{CodeTypes, Page, add_data, add_types, languages_of, needs_pages, pages_of, warn_of_examples};
+use crate::pages::{CodeTypes, Page, add_data, add_types, languages_of, needs_pages, pages_of, unheard, warn_of_examples};
 use crate::{ExportResult, astro};
 
 #[derive(Clone, Copy, Debug)]
@@ -71,7 +71,7 @@ pub fn export(project: &CompiledProject, source: &ProjectSource, options: WebOpt
         }
     }
     for page in &pages {
-        let lost: Vec<String> = page.model.events.keys().filter(|event| !page.settings.on.contains_key(*event)).map(|event| format!("\"{event}\"")).collect();
+        let lost: Vec<String> = unheard(page).iter().map(|event| format!("\"{event}\"")).collect();
         if !lost.is_empty() {
             result.warnings.push(format!(
                 "{}: nothing in the design says what {} does. A script of the site can hear it, as \"onesight:<event>\".",

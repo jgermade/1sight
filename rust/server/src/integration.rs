@@ -8,7 +8,7 @@ use onesight_core::json::{print_json, quote};
 use onesight_core::model::{CompiledProject, compile_project, pascal_case};
 use onesight_core::project::ProjectSource;
 use onesight_export::Target;
-use onesight_export::pages::{Page, SHARED_CODE, UNFINISHED, asked_by, pages_of, starter};
+use onesight_export::pages::{Page, SHARED_CODE, UNFINISHED, asked_by, pages_of, starter, unheard};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -82,6 +82,8 @@ pub struct ViewCode {
     /// The ones of them that the code does not name.
     pub missing: Vec<String>,
     pub needs_pages: bool,
+    /// Events of a web that a script of the site has to hear. Whether one does cannot be known here.
+    pub outside: Vec<String>,
 }
 
 /// What `onesight.json` exports, as it is now. It writes the export first, so what it says is of today.
@@ -114,11 +116,12 @@ pub fn exports_of(directory: &Path, repository: Option<&Repository>) -> io::Resu
             let name = &page.model.name;
             let asked = project.as_ref().map(|project| asked_by(project, &source, page, settings.shape == Shape::Web, settings.render == Render::Server));
             let (data, events, has_pages) = asked.map(|asked| (asked.data, asked.events, asked.has_pages)).unwrap_or_default();
+            let outside = if settings.shape == Shape::Web { unheard(page) } else { Vec::new() };
             let (code, text) = file_at(&code_file(name));
             let is_missing = |name: &&String, all: &str| !has_word(all, name);
             let missing_data = data.iter().filter(|name| is_missing(name, &text) && is_missing(name, &shared_text));
             let missing = missing_data.chain(events.iter().filter(|name| is_missing(name, &text))).cloned().collect();
-            ViewCode { view: name.clone(), code, data, events, missing, needs_pages: has_pages }
+            ViewCode { view: name.clone(), code, data, events, missing, needs_pages: has_pages, outside }
         };
         let views = pages.iter().map(of_view).collect();
         let notes = exported.targets.get(&target).cloned().unwrap_or_else(|| exported.errors.clone());

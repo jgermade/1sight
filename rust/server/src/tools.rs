@@ -748,6 +748,12 @@ fn describe_exporting(Exporting { target, notes, views, shared, .. }: &Exporting
         if view.needs_pages {
             asks.push("; needs `pages`, the list of its addresses".into());
         }
+        if !view.outside.is_empty() {
+            asks.push(format!(
+                "; a script of the site has to hear: {}",
+                view.outside.iter().map(|event| format!("onesight:{event}")).collect::<Vec<_>>().join(", ")
+            ));
+        }
         let asks = if asks.is_empty() { "; needs no code".into() } else { asks.concat() };
         format!("{}: {} ({}){asks}", view.view, view.code.file, state(&view.code))
     });

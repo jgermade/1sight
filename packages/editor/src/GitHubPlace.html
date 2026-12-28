@@ -1,14 +1,14 @@
 <!-- GitHub as a place where the code of an export goes. -->
 <script :setup="{ github, target, isWeb }: { github: GitHub; target: Target; isWeb: boolean }" lang="ts">
   import type { Target } from './exports'
-  import type { GitHub, GitHubPlace } from './github'
+  import type { GitHub, RepositoryInside } from './github'
 
   const PickOne = await import('./PickOne.html')
-  const ValueField = await import('./ValueField.html')
   const { ask } = await import('./api')
-  const { NEW_TOKEN } = await import('./github')
+  const { newId } = await import('./markup')
   const { derivedIn } = await import('./derive')
   const derived = derivedIn($destroyed)
+  const listId = newId()
 
   const state = derived(() => github.state.value)
   let isBusy = false
@@ -29,28 +29,62 @@
   // An assistant may have published since the editor opened.
   void github.load()
 
-  let isConnecting = false
-  let source: 'app' | 'token' = 'token'
+  let isChoosing = false
   let repositories: readonly string[] | undefined
+  let repository = ''
+  let inside: RepositoryInside | undefined
+  let branch = ''
+  /** The directories, as somebody is writing them. */
+  let places = $raw({ to: '', public: '', pages: '' })
+  const accountOf = (name: string): string => name.split('/')[0]!
+  $: accounts = $raw([...new Set((repositories ?? []).map(accountOf))])
+  $: ofAccount = $raw((repositories ?? []).filter((name) => accountOf(name) === accountOf(repository)))
+  /** Where it goes now, if it is in the repository that is chosen. */
+  $: now = $raw(state.value?.place?.repository === repository ? state.value.place : undefined)
+  const pick = (() => {
+    let latest = 0
+    return async (name: string): Promise<void> => {
+      const turn = ++latest
+      repository = name
+      inside = undefined
+      problem = ''
+      if (!name) return
+      try {
+        const found = await ask<RepositoryInside>(`api/github/repository?name=${encodeURIComponent(name)}`)
+        // A slower answer is of another one.
+        if (turn !== latest) return
+        const place = state.value?.place
+        const kept = place?.repository === name ? place : undefined
+        branch = kept?.branch ?? found.branch
+        places = $raw(kept ? { to: kept.to, public: kept.public, pages: kept.pages ?? '' } : found.offered)
+        inside = $raw(found)
+      } catch (error) {
+        if (turn === latest) problem = (error as Error).message
+      }
+    }
+  })()
   const begin = async (): Promise<void> => {
-    const known = state.value
-    isConnecting = true
-    source = known?.hasApp && known.isAdmin ? 'app' : 'token'
-    if (source === 'app') repositories = $raw(await ask<string[]>('api/github/repositories').catch((error: Error) => { problem = error.message; return [] }))
+    isChoosing = true
+    isLeaving = false
+    problem = ''
+    // Not the ones of the last time, while the new ones come.
+    repositories = inside = undefined
+    repository = ''
+    try {
+      repositories = $raw(await ask<string[]>('api/github/repositories'))
+    } catch (error) {
+      problem = (error as Error).message
+      repositories = $raw([])
+    }
+    const current = state.value?.place?.repository
+    await pick(repositories.find((name) => name === current) ?? repositories[0] ?? '')
   }
-  const connect = (event: Event): void => {
-    const form = new FormData(event.target as HTMLFormElement)
-    const text = (name: string): string => String(form.get(name) ?? '').trim()
-    // What people copy is the address.
-    const repository = text('repository').replace(/^https:\/\/github\.com\//, '').replace(/(?:\.git)?\/?$/, '')
+  const write = (which: keyof typeof places, path: string): void => { places = $raw({ ...places, [which]: path }) }
+  const save = (): void => {
     void attempt(async () => {
-      await github.save({ with: source, repository, branch: '', target, to: text('to'), pages: text('pages') || null, public: text('public'), token: text('token') })
-      isConnecting = false
+      await github.save({ with: 'app', repository, branch, target, to: places.to.trim(), pages: (isWeb && places.pages.trim()) || null, public: places.public.trim(), assistants: now?.assistants ?? false })
+      isChoosing = false
     })
-  }
-  const change = (next: Partial<GitHubPlace>): void => {
-    const place = state.value?.place
-    if (place) void attempt(() => github.save({ ...place, target, ...next }))
   }
   const allow = async (box: HTMLInputElement): Promise<void> => {
     const wanted = box.checked
@@ -62,6 +96,7 @@
   let isLeaving = false
   const forget = () => attempt(async () => {
     isLeaving = false
+    isChoosing = false
     await github.forget()
   })
 </script>
@@ -69,44 +104,43 @@
 <section class="destination github" aria-label="GitHub">
   <header>
     <h4>GitHub</h4>
-    <button :if="state.value?.place" type="button" class="action primary" :disabled="github.isPublishing.value" @click="github.publish()">{{ github.isPublishing.value ? 'Publishing…' : 'Publish' }}</button>
-    <button :elseif="state.value?.isOwner && !isConnecting" type="button" class="action" @click="begin()">Connect</button>
+    <span :if="!isChoosing" class="does">
+      <button :if="state.value?.isOwner && state.value.hasApp" type="button" class="action" @click="begin()">{{ state.value.place ? 'Change' : 'Choose a repository' }}</button>
+      <button :if="state.value?.place" type="button" class="action primary" :disabled="github.isPublishing.value" @click="github.publish()">{{ github.isPublishing.value ? 'Publishing…' : 'Publish' }}</button>
+    </span>
   </header>
   <p :if="state.value?.place" class="hint">
-    A pull request for <b>{{ state.value.place.branch }}</b> of <a :href="`https://github.com/${state.value.place.repository}`" target="_blank" rel="noopener">{{ state.value.place.repository }}</a>, with the code and its images. The design stays here.
+    A pull request for <b>{{ state.value.place.branch }}</b> of <a :href="`https://github.com/${state.value.place.repository}`" target="_blank" rel="noopener">{{ state.value.place.repository }}</a>, with the code in <code>{{ state.value.place.to }}</code> and the images in <code>{{ state.value.place.public }}</code>. The design stays here.
   </p>
-  <p :else class="hint">A pull request in the repository of the site, with the code and its images. The design stays here.{{ state.value?.isOwner ? '' : ' An owner of the project can connect it.' }}</p>
+  <p :else class="hint">A pull request in the repository of the site, with the code and its images. The design stays here.</p>
+  <p :if="state.value && !state.value.hasApp" class="hint">{{ state.value.isAdmin ? 'This server is not connected with GitHub yet. Connect it in Server, in the first screen.' : 'This server is not connected with GitHub yet. An administrator can do it.' }}</p>
+  <p :elseif="state.value && !state.value.place && !state.value.isOwner" class="hint">An owner of the project can choose the repository.</p>
+  <p :if="state.value?.place?.with === 'token'" class="hint">It goes with a token of the project, from before. {{ state.value.hasApp && state.value.isOwner ? 'With Change, it goes with the connection of the server.' : '' }}</p>
   <p :if="problem" class="alert" role="alert">{{ problem }}</p>
-  <p :if="state.value?.place?.pull"><a class="action pull" :href="state.value.place.pull.url" target="_blank" rel="noopener">Open the pull request {{ state.value.place.pull.number }}</a></p>
-  <label :if="state.value?.place && state.value.isOwner" class="allowed">
+  <p :if="state.value?.place?.pull && !isChoosing"><a class="action pull" :href="state.value.place.pull.url" target="_blank" rel="noopener">Open the pull request {{ state.value.place.pull.number }}</a></p>
+  <form :if="isChoosing" class="connect" aria-label="Where it goes in GitHub" @submit.prevent="save()">
+    <p :if="!repositories" class="hint">Looking for the repositories…</p>
+    <p :elseif="repositories.length === 0" class="hint">{{ state.value?.isAdmin ? 'There are no repositories yet. Add an account of GitHub in Server, in the first screen.' : 'There is no account of GitHub for this project. An administrator can give it one, in Server.' }}</p>
+    <label :if="accounts.length > 1">Account <PickOne :now="accountOf(repository)" :options="accounts.map((name) => ({ value: name, label: name }))" @pick="pick(repositories.find((name) => accountOf(name) === $event.detail))" /></label>
+    <label :if="ofAccount.length > 0">Repository <PickOne :now="repository" :options="ofAccount.map((name) => ({ value: name, label: accounts.length > 1 ? name.slice(name.indexOf('/') + 1) : name }))" @pick="pick($event.detail)" /></label>
+    <p :if="repository && !inside && !problem" class="hint">Looking inside of it…</p>
+    <div :if="inside" :key="repository" style="display: contents">
+      <label>Branch <PickOne :now="branch" :options="[...new Set([branch, ...inside.branches])].map((name) => ({ value: name, label: name }))" @pick="branch = $event.detail" /></label>
+      <label>Code in <input :value="places.to" @input="write('to', $event.target.value)" :list="listId" required autocomplete="off" spellcheck="false"></label>
+      <label>Images in <input :value="places.public" @input="write('public', $event.target.value)" :list="listId" required autocomplete="off" spellcheck="false"></label>
+      <label :if="isWeb">Pages in <input :value="places.pages" @input="write('pages', $event.target.value)" :list="listId" autocomplete="off" spellcheck="false"></label>
+      <datalist :id="listId"><option :each="path in inside.directories" :key="path" :value="path"></option></datalist>
+    </div>
+    <span class="does">
+      <button :if="inside" type="submit" class="action primary" :disabled="isBusy">{{ isBusy ? 'Saving…' : 'Save' }}</button>
+      <button type="button" class="action" @click="isChoosing = false, problem = ''">Cancel</button>
+      <button :if="state.value?.place && isLeaving" type="button" class="action" :disabled="isBusy" @click="forget()">Disconnect {{ state.value.place.repository }}</button>
+      <button :elseif="state.value?.place" type="button" class="action" title="What is in GitHub stays" @click="isLeaving = true">Disconnect</button>
+    </span>
+  </form>
+  <label :if="state.value?.place && state.value.isOwner && !isChoosing" class="allowed">
     <input type="checkbox" :checked="state.value.place.assistants" :disabled="isBusy" @change="allow($event.target)">
     <span>Assistants can publish<small>Through MCP, only as a pull request in this repository. A person merges it.</small></span>
   </label>
-  <p :elseif="state.value?.place" class="hint">{{ state.value.place.assistants ? 'Assistants can publish too, through MCP.' : 'Assistants cannot publish. An owner of the project can allow it.' }}</p>
-  <details :if="state.value?.place && state.value.isOwner" class="notes">
-    <summary>Where in the repository</summary>
-    <div class="places">
-      <ValueField label="Its code goes to" :now="state.value.place.to" @commit="$event.detail.trim() && change({ to: $event.detail.trim() })" />
-      <ValueField label="Its images go to" :now="state.value.place.public" @commit="$event.detail.trim() && change({ public: $event.detail.trim() })" />
-      <ValueField :if="isWeb" label="Pages of the site" :now="state.value.place.pages ?? ''" placeholder="src/pages" @commit="change({ pages: $event.detail.trim() || null })" />
-      <ValueField label="Branch of the site" :now="state.value.place.branch" @commit="change({ branch: $event.detail.trim() })" />
-    </div>
-    <button :if="isLeaving" type="button" class="action" :disabled="isBusy" @click="forget()">Disconnect {{ state.value.place.repository }}</button>
-    <button :else type="button" class="action" title="What is in GitHub stays" @click="isLeaving = true">Disconnect</button>
-  </details>
-  <form :if="isConnecting && !state.value?.place" class="connect" aria-label="Connect GitHub" @submit.prevent="connect">
-    <div :if="state.value?.hasApp && state.value.isAdmin" class="shapes" role="group" aria-label="Who enters there">
-      <button type="button" :aria-pressed="source === 'app'" @click="source = 'app'"><b>The app of this server</b><span>The pull requests are of the app. Its repositories are chosen in GitHub.</span></button>
-      <button type="button" :aria-pressed="source === 'token'" @click="source = 'token'"><b>A token</b><span>The pull requests are of the person that made it.</span></button>
-    </div>
-    <label :if="source === 'app' && repositories && repositories.length > 0">Repository <PickOne name="repository" :options="repositories.map((name) => ({ value: name, label: name }))" /></label>
-    <p :elseif="source === 'app'" class="hint">{{ repositories ? 'The app has no repositories yet. Give it one in Server, in the first screen.' : 'Looking for its repositories…' }}</p>
-    <label :else>Repository <input name="repository" placeholder="owner/name" required autocomplete="off" spellcheck="false"></label>
-    <label :if="source === 'token'">Token <input name="token" type="password" autocomplete="off" :required="!state.value?.hasToken" :placeholder="state.value?.hasToken ? 'The one of the project' : 'github_pat_…'"></label>
-    <p :if="source === 'token'" class="hint">Make it in <a :href="NEW_TOKEN" target="_blank" rel="noopener">GitHub</a>, only for that repository, with Contents and Pull requests in Read and write. It stays in the server, and nobody sees it again.</p>
-    <label>Code in <input name="to" value="src/design" required autocomplete="off" spellcheck="false"></label>
-    <label>Images in <input name="public" value="public" required autocomplete="off" spellcheck="false"></label>
-    <label :if="isWeb">Pages in <input name="pages" value="src/pages" autocomplete="off" spellcheck="false"></label>
-    <span><button type="submit" class="action primary" :disabled="isBusy || (source === 'app' && !repositories?.length)">{{ isBusy ? 'Connecting…' : 'Connect' }}</button> <button type="button" class="action" @click="isConnecting = false">Cancel</button></span>
-  </form>
+  <p :elseif="state.value?.place && !state.value.isOwner" class="hint">{{ state.value.place.assistants ? 'Assistants can publish too, through MCP.' : 'Assistants cannot publish. An owner of the project can allow it.' }}</p>
 </section>

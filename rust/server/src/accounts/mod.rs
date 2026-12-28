@@ -527,6 +527,9 @@ impl Accounts {
                     "/api/accounts/github" if is_post => self.make_app(request, who),
                     "/api/accounts/github/made" => self.take_app(request, who),
                     "/api/accounts/github/remove" if is_post => self.forget_app(request, who),
+                    "/api/accounts/github/given" if is_post => self.give(request, who, projects),
+                    "/api/accounts/github/given" => self.show_given(projects),
+                    "/api/accounts/github/given/remove" if is_post => self.take_back(request),
                     _ => Ok(not_found()),
                 }
             }

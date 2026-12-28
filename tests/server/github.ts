@@ -28,6 +28,8 @@ export class FakeGitHub {
   pulls: Pull[] = []
   /** What each token can do. */
   readonly tokens: Record<string, 'write' | 'read'> = { good_token: 'write', weak_token: 'read' }
+  /** Who installed the app. All of them have a repository "site", and it is the same one. */
+  accounts: { id: number; login: string }[] = [{ id: 70, login: 'acme' }]
 
   constructor(readonly directory: string) {}
 
@@ -78,19 +80,26 @@ export class FakeGitHub {
     const at = new URL(path, 'http://a').pathname
     if (method === 'POST' && at === '/app-manifests/one-code/conversions') return [201, { id: 7, name: '1sight test', html_url: 'https://github.com/apps/1sight-test', pem: this.#keys.privateKey }]
     if (this.#isApp(token)) {
-      if (at === '/app/installations') return [200, [{ id: 3 }]]
-      if (at === '/repos/acme/site/installation') return [200, { id: 3 }]
-      if (method === 'POST' && at === '/app/installations/3/access_tokens') {
-        this.tokens['app_token'] = 'write'
-        return [201, { token: 'app_token' }]
+      const installation = (account: { id: number; login: string }) => ({ id: account.id * 10, account, html_url: `https://github.com/settings/installations/${account.id * 10}`, suspended_at: null })
+      if (at === '/app') return [200, { id: 7, owner: { id: 70, login: 'acme' } }]
+      if (at === '/app/installations') return [200, this.accounts.map(installation)]
+      const [, login] = /^\/repos\/([\w-]+)\/site\/installation$/.exec(at) ?? []
+      const found = this.accounts.find((account) => account.login === login)
+      if (found) return [200, installation(found)]
+      const [, id] = /^\/app\/installations\/(\d+)\/access_tokens$/.exec(at) ?? []
+      const owner = this.accounts.find((account) => String(account.id * 10) === id)
+      if (method === 'POST' && owner) {
+        this.tokens[`app_token_${owner.login}`] = 'write'
+        return [201, { token: `app_token_${owner.login}` }]
       }
       return [404, { message: 'Not Found' }]
     }
     const can = this.tokens[token ?? '']
     if (!can) return [401, { message: 'Bad credentials' }]
-    if (at === '/installation/repositories') return [200, { repositories: [{ full_name: 'acme/site' }] }]
-    if (!at.startsWith('/repos/acme/site')) return [404, { message: 'Not Found' }]
-    const rest = at.slice('/repos/acme/site'.length)
+    const own = token!.startsWith('app_token_') ? token!.slice('app_token_'.length) : 'acme'
+    if (at === '/installation/repositories') return [200, { repositories: [{ full_name: `${own}/site` }] }]
+    if (!at.startsWith(`/repos/${own}/site`)) return [404, { message: 'Not Found' }]
+    const rest = at.slice(`/repos/${own}/site`.length)
     if (rest === '') return [200, { default_branch: 'main', permissions: { push: can === 'write' } }]
     if (method !== 'GET' && can !== 'write') return [403, { message: 'Resource not accessible by personal access token' }]
     const [, name] = /^\/git\/refs?\/heads\/(.+)$/.exec(rest) ?? []
@@ -100,6 +109,7 @@ export class FakeGitHub {
         const sha = this.#hash(`refs/heads/${name}`)
         return sha ? [200, { object: { sha } }] : [404, { message: 'Not Found' }]
       }
+      if (rest === '/branches') return [200, this.git(['for-each-ref', '--format=%(refname:short)', 'refs/heads']).trim().split('\n').map((name) => ({ name }))]
       if (rest.startsWith('/git/commits/')) return [200, { tree: { sha: this.#hash(`${last}^{tree}`) } }]
       if (rest.startsWith('/git/trees/')) {
         const all = this.git(['ls-tree', '-r', '-t', last]).trim().split('\n').filter(Boolean).map((line) => /^\d+ (\w+) (\w+)\t(.+)$/.exec(line)!)

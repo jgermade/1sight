@@ -31,6 +31,8 @@ export interface ViewCode extends CodeFile {
   readonly events: readonly string[]
   readonly missing: readonly string[]
   readonly needs_pages: boolean
+  /** Events that a script of the site has to hear. */
+  readonly outside: readonly string[]
 }
 export interface Exporting {
   readonly target: Target
@@ -89,6 +91,23 @@ export function stateOf({ exists, is_unfinished, is_waiting, missing, needs_page
   return needs_pages || missing.length > 0 ? 'missing' : data.length + events.length > 0 ? 'ready' : 'none'
 }
 export const STATES: Readonly<Record<CodeState, string>> = { none: 'Needs no code', waiting: 'In the next Publish', missing: 'Needs code', started: 'Started', ready: 'Ready' }
+
+/** Whether somebody still has to do something for it. */
+export const isLeft = (view: ViewCode): boolean => ['missing', 'started', 'waiting'].includes(stateOf(view)) || view.outside.length > 0
+const listOf = (names: readonly string[]): string => new Intl.ListFormat('en').format(names.map((name) => `"${name}"`))
+/** What that is, in words. */
+export function tasksOf(view: ViewCode): string[] {
+  const { missing, data, events, needs_pages, outside, exists, is_waiting } = view
+  const [facts, acts] = [missing.filter((name) => data.includes(name)), missing.filter((name) => events.includes(name))]
+  const isBegun = is_waiting || (exists && view.is_unfinished)
+  return [
+    ...(needs_pages && !exists && !is_waiting ? ['Say which pages there are: its address changes.'] : []),
+    ...(facts.length > 0 ? [`Bring ${listOf(facts)}: now it shows the example.`] : []),
+    ...(acts.length > 0 ? [`Say what ${listOf(acts)} ${acts.length === 1 ? 'does' : 'do'}.`] : []),
+    ...(isBegun ? ['Its code is started. Finish it, and delete its first line.'] : []),
+    ...outside.map((event) => `A script of your site has to pick up "${event}", which it hears as "onesight:${event}". 1sight cannot see whether it is there.`),
+  ]
+}
 
 /** With the code that is in GitHub, if the design is published there: it takes longer, and it can fail. */
 export async function readIntegration(withCode = false): Promise<{ found?: Integration; problem?: string }> {
