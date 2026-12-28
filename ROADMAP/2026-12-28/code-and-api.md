@@ -9,7 +9,7 @@ written in 1sight. The second one can be said, without writing the requests.
 
 - Code in 1sight is kept **next to the design**, and is published with it, in the same pull request. An assistant can write it too.
 - **Each file has one owner.** What is written in 1sight is changed in 1sight, and the export writes it with its mark. The files of the site stay as they are: 1sight never changes them.
-- TypeScript, and JavaScript is valid in it. 1sight does not check its types: the site does when it is built.
+- TypeScript, and JavaScript is valid in it. The editor marks what does not fit with the view, and saves it anyway: the site checks it when it is built.
 - The code of the browser and the one of the server are **two files**, so that nothing of the server gets to a visitor by mistake.
 - No keys in the design. A key has a name (`SHOP_KEY`), and its value is in the environment of the site.
 - No packages at first: an export does not change the `package.json` of the site.
@@ -107,7 +107,7 @@ The days are indicative. 13b needs a server of 1sight with 13a, so a release.
 |---|---|---|
 | Whether `api.json` is for one app or for a brand | 14a | One app. A brand has no data |
 | Types from an answer can be wrong: a list that came empty, or a member that is not always there | 14a | They are proposed, and the user changes them in `types.ts`. With an OpenAPI file they come from it |
-| A field with colours and completion for the code | 13d | It is a dependency, so it is asked before. A plain field is enough for a form |
+| A field with colours and completion for the code | 13d | **Done**: Monaco, confirmed by the user. It is loaded only to write code, and a touch screen has a plain field |
 | Code for an application, in the design | When somebody needs it | The same file, with the same `on` |
 
 ## Risks

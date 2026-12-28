@@ -79,7 +79,7 @@ emits an event or has a slot.
 - It is an order, not a wizard: any mode opens at any time, and the address of the page says which one. Who only wants components never leaves the first one, and exports from the third.
 - What is missing is said where it is solved, with a number in its mode: a view that nothing takes to in Structure, an event without code in Export.
 - Going into a component from a view stays in the canvas, as today, without changing mode.
-- The code of a view is written in 1sight, in a plain field, or by an assistant. The code of the site is written in the editor of the user, and Export shows its files and what is missing in them.
+- The code of a view is written in 1sight, or by an assistant. The code of the site is written in the editor of the user, and Export shows its files and what is missing in them.
 
 ## The map
 

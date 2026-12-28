@@ -11,7 +11,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::State;
-use axum::http::{HeaderMap, Method, Response, header};
+use axum::http::{HeaderMap, HeaderValue, Method, Response, header};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::net::TcpListener;
@@ -213,6 +213,18 @@ pub fn not_found() -> Response<Body> {
 
 pub fn send_asset(asset: Option<Asset>) -> Response<Body> {
     asset.map_or_else(not_found, |asset| send(200, asset.content.into_owned(), asset.kind))
+}
+
+/// A file of the editor. Its name changes with its content, except for the pages.
+pub fn send_built(path: &str, asset: Asset) -> Response<Body> {
+    let mut response = send(200, asset.content.into_owned(), asset.kind);
+    if asset.is_compressed {
+        response.headers_mut().insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
+    }
+    if path.starts_with("/assets/") {
+        response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
+    }
+    response
 }
 
 pub fn send_json(status: u16, value: &impl Serialize) -> Answer {

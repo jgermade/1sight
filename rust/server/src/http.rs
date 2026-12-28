@@ -22,15 +22,15 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use crate::assets::Assets;
 use crate::brands::find_brands;
 use crate::browser::{Scripts, check_accessibility};
-use crate::exports::export_to_site;
+use crate::exports::{export_to_site, types_of};
 use crate::files::{load_layers, load_project, read_brand_name};
 use crate::findings::problems_in;
 use crate::github::changes::{Design, Publisher, read_design};
 use crate::images::{ImageError, list_brand_images, list_images, save_brand_image, save_image};
 use crate::integration::{EXPORTS, Integration, Repository, exports_of};
 use crate::local::{
-    Access, Answer, Events, MAX_BODY, Request, Running, Service, beat, body_of, json_of, not_found, read_json, refused, send, send_asset, send_error,
-    send_json, send_text, serve,
+    Access, Answer, Events, MAX_BODY, Request, Running, Service, beat, body_of, json_of, not_found, read_json, refused, send, send_asset, send_built,
+    send_error, send_json, send_text, serve,
 };
 use crate::mcp;
 use crate::names::{NameChange, NamedKind, uses_of};
@@ -322,6 +322,7 @@ impl Editor {
                 send_json(200, &[list_brand_images(&site)?, list_images(site.public_directory.as_deref())?].concat())
             }
             "/api/exports" => send_json(200, &self.exports(None)?),
+            "/api/types" => send_json(200, &types_of(self.workspace.enter().directory, &request.query("view").unwrap_or_default())?),
             "/api/download" => self.download(request.query("target").as_deref()),
             // Only a server with accounts goes to GitHub, and it answers before.
             "/api/github" => send_json(200, &Value::Null),
@@ -338,11 +339,10 @@ impl Editor {
             }
             "/api/events" => Ok(self.listen(request.query("client"))),
             path => {
-                let asset = self.options.assets.get(if path == "/" { "/index.html" } else { path }).cloned();
-                Ok(send_asset(match asset {
-                    Some(asset) => Some(asset),
-                    None => self.site()?.read_file(path),
-                }))
+                if let Some(asset) = self.options.assets.get(if path == "/" { "/index.html" } else { path }) {
+                    return Ok(send_built(path, asset.clone()));
+                }
+                Ok(send_asset(self.site()?.read_file(path)))
             }
         }
     }

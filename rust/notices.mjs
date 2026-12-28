@@ -15,7 +15,7 @@ const crates = JSON.parse(cargo('metadata', '--format-version', '1')).packages
   .map(({ name, version, license, manifest_path }) => ({ name, version, license, directory: dirname(manifest_path), from: `https://crates.io/crates/${name}/${version}` }))
 
 // What Vite puts in the editor and in the scripts of the pages.
-const modules = ['jq79', '@fontsource-variable/onest', '@a11y-checker/sdk', 'axe-core'].map((name) => {
+const modules = ['jq79', '@fontsource-variable/onest', '@a11y-checker/sdk', 'axe-core', 'monaco-editor', 'dompurify', 'marked', '@vscode/diff'].map((name) => {
   const directory = join(rust, '../node_modules', name)
   const { version, license } = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'))
   return { name, version, license, directory, from: `https://www.npmjs.com/package/${name}/v/${version}` }
@@ -29,7 +29,7 @@ if (unknown.length > 0) throw new Error(`Without a license: ${unknown.map(({ nam
 const texts = new Map()
 for (const part of parts) {
   const files = existsSync(part.directory) ? readdirSync(part.directory, { withFileTypes: true }) : []
-  for (const file of files.filter((file) => file.isFile() && /^(un)?licen[sc]e|^copying|^notice|^copyright/i.test(file.name))) {
+  for (const file of files.filter((file) => file.isFile() && /^(un)?licen[sc]e|^copying|^thirdpartynotices|^notice|^copyright/i.test(file.name))) {
     const text = readFileSync(join(part.directory, file.name), 'utf8').replaceAll('\r\n', '\n').trim()
     texts.set(text, [...(texts.get(text) ?? []), `${part.name} ${part.version}`])
   }

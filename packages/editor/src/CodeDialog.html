@@ -12,20 +12,26 @@
   }
 
   const CloseButton = await import('./CloseButton.html')
+  const { improveField } = await import('./code')
   const { openDialog } = await import('./dialog')
 
   const shown = draft ?? (saved || first)
   /** To open it and close it changes nothing. */
   const close = (): void => {
     const now = $self('textarea')?.value ?? shown
+    void improving.then((improved) => improved?.dispose())
     $emit('close', now === (saved || first) ? undefined : now)
   }
+
+  let improving: Promise<{ dispose(): void } | undefined> = Promise.resolve(undefined)
 
   await $mounted()
   openDialog($self('dialog'), close)
   const field = $self('textarea')
   field?.setSelectionRange(0, 0)
   field?.focus()
+  // If it does not arrive, there is a field to write in.
+  if (field) improving = improveField(field, view).catch(() => undefined)
 </script>
 
 <dialog class="window code" :aria-label="`Code of ${view}`" @keydown="$event.stopPropagation()">
@@ -36,4 +42,5 @@
   <p :if="problem" class="alert" role="alert">{{ problem }}</p>
   <p class="hint">It runs in the browser of who visits the web, not here. Everybody can read it, so it cannot have keys. For a message, change the state with <code>set()</code> and leave its text in the design.</p>
   <textarea :value="shown" :aria-label="`Code of ${view}, in TypeScript`" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off"></textarea>
+  <div class="editor" hidden></div>
 </dialog>

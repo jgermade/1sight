@@ -128,23 +128,45 @@ it('writes the code of a view, which is kept with the design', async () => {
   await page.reload()
   const start = page.getByRole('button', { name: 'Write the code of team' })
   const dialog = page.getByRole('dialog', { name: 'Code of team' })
-  const field = dialog.getByRole('textbox')
+  // The one that has the text, under the editor of VS Code.
+  const field = dialog.locator('textarea').first()
+  const lines = dialog.locator('.monaco-editor .view-lines')
+  const type = async (text: string): Promise<void> => {
+    await lines.click()
+    await page.keyboard.press('ControlOrMeta+A')
+    await page.keyboard.insertText(text)
+  }
   await start.click()
+  await lines.waitFor()
   expect(await field.inputValue()).toBe("import type { Handlers } from './team.types'\n\nexport const on: Handlers = {\n  leave: async ({ form, state, set, language }) => {\n    \n  },\n}\n")
   // To look at it writes nothing.
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
   expect(await read('design/team/team.client.ts')).toBeUndefined()
   await start.click()
-  await field.fill("export const on = { leave: () => history.back() }")
+  await type("import type { Handlers } from './team.types'\nexport const on: Handlers = { leave: 1 }")
+  // It knows what the view has.
+  await dialog.locator('.squiggly-error').waitFor()
+  await type("export const on = { leave: () => history.back() }")
+  await expect.poll(() => dialog.locator('.squiggly-error').count()).toBe(0)
+  // It is opened again while it is being saved, and has what was written.
+  await page.route('**/api/ops', async (route) => {
+    await new Promise((done) => setTimeout(done, 600))
+    await route.continue()
+  }, { times: 1 })
   await dialog.getByRole('button', { name: 'Save and close' }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  await start.click()
+  await dialog.waitFor()
+  expect(await field.inputValue()).toBe('export const on = { leave: () => history.back() }\n')
+  await page.keyboard.press('Escape')
   await expect.poll(() => read('design/team/team.client.ts')).toBe('export const on = { leave: () => history.back() }\n')
   await page.getByText('No code is needed.').waitFor()
 
   // It is also with the events of the view.
   await page.goto(`${running.url}#team`)
   await page.getByRole('button', { name: 'Its code' }).click()
-  await field.fill('export const on = { leave: () => close() }')
+  await type('export const on = { leave: () => close() }')
   // Somebody else writes it at the same time.
   await write('design/team/team.client.ts', '// Theirs: leave\n')
   await settled()
@@ -157,6 +179,18 @@ it('writes the code of a view, which is kept with the design', async () => {
   await expect.poll(() => read('design/team/team.client.ts')).toBe('export const on = { leave: () => close() }\n')
   await page.getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => read('design/team/team.client.ts')).toBe('// Theirs: leave\n')
+})
+
+it('writes the code in a plain field when the editor of VS Code does not arrive', async () => {
+  allow(/ERR_FAILED|Failed to fetch|status of 404/)
+  await page.route('**/assets/monaco-*.js', (route) => route.abort())
+  await write('design/onesight.json', '{ "export": { "astro": { "as": "web" } } }\n')
+  await page.reload()
+  await page.getByRole('button', { name: 'Write the code of team' }).click()
+  const field = page.getByRole('dialog', { name: 'Code of team' }).getByRole('textbox')
+  await field.fill('// leave')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => read('design/team/team.client.ts')).toBe('// leave\n')
 })
 
 it('shows at once the font and the margin that an assistant sets, and undoes them', async () => {

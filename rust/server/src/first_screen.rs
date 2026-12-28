@@ -22,8 +22,8 @@ use crate::home::{EntryKind, HomeError, create_entry, read_entries, remove_entry
 use crate::http::{Editor, Options, limit_of};
 use crate::images::list_brand_images;
 use crate::local::{
-    Access, Answer, CONTENT_SECURITY_POLICY, MAX_BODY, Problem, Request, Running, Service, not_found, read_json, refused, send, send_asset, send_error,
-    send_json, send_text, serve,
+    Access, Answer, CONTENT_SECURITY_POLICY, MAX_BODY, Problem, Request, Running, Service, not_found, read_json, refused, send, send_asset, send_built,
+    send_error, send_json, send_text, serve,
 };
 use crate::paths::{decode, encode_path};
 use crate::site::{Site, load_site};
@@ -248,7 +248,7 @@ impl FirstScreen {
                 }
                 Ok(answer)
             }
-            path => Ok(send_asset(self.options.assets.get(path).cloned())),
+            path => Ok(self.options.assets.get(path).map_or_else(not_found, |asset| send_built(path, asset.clone()))),
         }
     }
 
@@ -334,7 +334,7 @@ impl FirstScreen {
             // The page to enter, and what the pages are made of.
             let asset = self.options.assets.get(if path == "/login" { "/login.html" } else { path });
             if let Some(asset) = asset {
-                return Err(Problem::Answer(send_asset(Some(asset.clone()))));
+                return Err(Problem::Answer(send_built(path, asset.clone())));
             }
         }
         if let Some(answer) = accounts.answer_anyone(request) {

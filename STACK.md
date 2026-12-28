@@ -334,6 +334,9 @@ only the views that need something of the user's code: the data that only has an
 version of a file of code, once. While it keeps the comment of its first line, the export still counts the view as one without code.
 In the MCP server, `read_content` also says which components of the project can show each part of the texts, with the same rules as the editor
 (`rust/core/src/fitting.rs`). `read_exports` says what "Export" does and `set_export` changes it, with the same checks. A change can be undone in the editor. Starting a file of code is only in the editor.
+The code is written in Monaco, the editor of VS Code (`monaco.ts`), which knows the types of the view: `/api/types` gives them, as an export would write them. It is a file apart, loaded when the code is opened,
+over a plain field that has the text. On a touch screen, or if it does not arrive, that field is the editor. It has no other language.
+The large files of the build are only kept with gzip, in the program too, and are sent so. The ones in `/assets/` change their name with their content, so a browser keeps them.
 `add_file` brings an image, a font, a video or a sound. A message is small, so it gives an address (`rust/server/src/uploads.rs`) to send the file with `curl`: it is for one
 file, for ten minutes, and it is the only thing that `--serve` takes without a session or a token. A token there is not read, because some programs send it to every address.
 `read_site` gives the fonts and the margin, and `set_font` and `set_margin` change them in `onesight.json`. A change can be undone in the editor, which has no panel for them yet.

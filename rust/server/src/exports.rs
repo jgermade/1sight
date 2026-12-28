@@ -132,6 +132,17 @@ pub fn code_of(
     Ok(result)
 }
 
+/// The files that say which types the code of a view has, as a web of Astro gets them. None if the design has errors.
+pub fn types_of(directory: &Path, view: &str) -> io::Result<IndexMap<String, String>> {
+    let source = load_layers(directory)?.project;
+    let Ok(project) = compile_project(&source) else { return Ok(IndexMap::new()) };
+    let settings = load_settings(directory)?.settings.export.get(&Target::Astro).filter(|settings| settings.shape == Shape::Web).cloned();
+    let settings = settings.map_or_else(|| serde_json::from_value(serde_json::json!({ "as": "web" })).map_err(io::Error::other), Ok)?;
+    let Ok(code) = code_of(Target::Astro, &settings, &project, &source, &IndexSet::new()) else { return Ok(IndexMap::new()) };
+    let own = format!("{view}/{view}.types.ts");
+    Ok(code.files.into_iter().filter(|(name, _)| *name == own || matches!(name.as_str(), "types.ts" | "addresses.ts")).collect())
+}
+
 /// The views whose code the user wrote, in the directory of the export that `read` knows.
 pub fn views_with_code(project: &CompiledProject, read: impl Fn(&str) -> Option<String>) -> IndexSet<String> {
     let is_done = |file: String| read(&file).is_some_and(|text| !text.contains(UNFINISHED));
