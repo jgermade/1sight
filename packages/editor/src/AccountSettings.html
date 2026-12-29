@@ -57,38 +57,42 @@
 <div class="settings-of">
   <p :if="problem" class="alert" role="alert">{{ problem }}</p>
   <section aria-label="Your account" :hidden="section !== 'account' || undefined">
-    <div class="person">
+    <div class="tile person">
       <span>{{ account?.email }}</span>
       <button type="button" class="action" :disabled="isBusy" @click="leave">Leave</button>
     </div>
     <h3>Passkeys</h3>
-    <p class="hint">To enter with your fingerprint, your face or your phone, without a code.</p>
-    <ul aria-label="Passkeys">
-      <li :each="key in account?.passkeys ?? []" :key="key.id" class="person">
-        <span>{{ key.name }}<small>{{ used(key.used) }}</small></span>
-        <span class="tools"><button type="button" :aria-label="`Delete the passkey ${key.name}`" title="Delete" :disabled="isBusy" @click="attempt(() => ask('api/account/passkeys/remove', { id: key.id }))"><AppIcon name="trash" /></button></span>
-      </li>
-    </ul>
-    <form :if="HAS_PASSKEYS" class="form row" aria-label="New passkey" @submit.prevent="register">
-      <label>Name<input name="name" required maxlength="80" placeholder="Laptop" autocomplete="off"></label>
-      <button type="submit" class="action" :disabled="isBusy">Add a passkey</button>
-    </form>
+    <div class="tile">
+      <p class="hint">To enter with your fingerprint, your face or your phone, without a code.</p>
+      <ul aria-label="Passkeys">
+        <li :each="key in account?.passkeys ?? []" :key="key.id" class="person">
+          <span>{{ key.name }}<small>{{ used(key.used) }}</small></span>
+          <span class="tools"><button type="button" :aria-label="`Delete the passkey ${key.name}`" title="Delete" :disabled="isBusy" @click="attempt(() => ask('api/account/passkeys/remove', { id: key.id }))"><AppIcon name="trash" /></button></span>
+        </li>
+      </ul>
+      <form :if="HAS_PASSKEYS" class="form row" aria-label="New passkey" @submit.prevent="register">
+        <label>Name<input name="name" required maxlength="80" placeholder="Laptop" autocomplete="off"></label>
+        <button type="submit" class="action" :disabled="isBusy">Add a passkey</button>
+      </form>
+    </div>
   </section>
   <section aria-label="Tokens for agents" :hidden="section !== 'tokens' || undefined">
-    <ul aria-label="Tokens">
-      <li :each="key in account?.tokens ?? []" :key="key.id" class="person">
-        <span>{{ key.name }}<small>{{ nameOf(key.project) }} · {{ used(key.used) }}</small></span>
-        <span class="tools"><button type="button" :aria-label="`Delete the token ${key.name}`" title="Delete" :disabled="isBusy" @click="attempt(() => ask('api/account/tokens/remove', { id: key.id }))"><AppIcon name="trash" /></button></span>
-      </li>
-    </ul>
-    <div :if="token" role="status">
-      <p class="hint">Copy it now, because it is not shown again. For another app of the project, use its address and then <code>mcp</code>.</p>
-      <code class="command">claude mcp add --transport http onesight {{ addressIn(token.project) }} --header "Authorization: Bearer {{ token.text }}"</code>
+    <div class="tile">
+      <ul aria-label="Tokens">
+        <li :each="key in account?.tokens ?? []" :key="key.id" class="person">
+          <span>{{ key.name }}<small>{{ nameOf(key.project) }} · {{ used(key.used) }}</small></span>
+          <span class="tools"><button type="button" :aria-label="`Delete the token ${key.name}`" title="Delete" :disabled="isBusy" @click="attempt(() => ask('api/account/tokens/remove', { id: key.id }))"><AppIcon name="trash" /></button></span>
+        </li>
+      </ul>
+      <div :if="token" role="status">
+        <p class="hint">Copy it now, because it is not shown again. For another app of the project, use its address and then <code>mcp</code>.</p>
+        <code class="command">claude mcp add --transport http onesight {{ addressIn(token.project) }} --header "Authorization: Bearer {{ token.text }}"</code>
+      </div>
+      <form :if="shared.length > 0" class="form row" aria-label="New token" @submit.prevent="createToken">
+        <label>Name<input name="name" required maxlength="80" placeholder="Claude" autocomplete="off"></label>
+        <label class="narrow">Project<PickOne name="project" :options="shared.map(({ name, path }) => ({ value: path, label: name }))" /></label>
+        <button type="submit" class="action" :disabled="isBusy">Create a token</button>
+      </form>
     </div>
-    <form :if="shared.length > 0" class="form row" aria-label="New token" @submit.prevent="createToken">
-      <label>Name<input name="name" required maxlength="80" placeholder="Claude" autocomplete="off"></label>
-      <label class="narrow">Project<PickOne name="project" :options="shared.map(({ name, path }) => ({ value: path, label: name }))" /></label>
-      <button type="submit" class="action" :disabled="isBusy">Create a token</button>
-    </form>
   </section>
 </div>

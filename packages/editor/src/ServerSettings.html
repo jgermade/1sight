@@ -124,20 +124,24 @@
   <p :if="problem" class="alert" role="alert">{{ problem }}</p>
   <section aria-label="Version" :hidden="section !== 'version' || undefined"><VersionPanel /></section>
   <section aria-label="Accounts of the server" :hidden="section !== 'accounts' || undefined">
-    <ul aria-label="Accounts">
-      <li :each="account in accounts" :key="account.email" class="person">
-        <span>{{ account.email }}<small>{{ account.projects.join(', ') || (account.isAdmin ? 'All the projects' : 'No projects') }}</small></span>
-        <label><input type="checkbox" :aria-label="`${account.email} is an administrator`" :checked="account.isAdmin" :disabled="isBusy" @change="setAdmin(account.email, $event.target.checked, $event.target)"> Administrator</label>
-        <button :if="leaving === account.email" type="button" class="action" :disabled="isBusy" @click="remove(account.email)">Delete the account</button>
-        <span :else class="tools"><button type="button" :aria-label="`Delete the account ${account.email}`" title="Delete" :disabled="isBusy" @click="leaving = account.email"><AppIcon name="trash" /></button></span>
-      </li>
-    </ul>
+    <div class="tile">
+      <ul aria-label="Accounts">
+        <li :each="account in accounts" :key="account.email" class="person">
+          <span>{{ account.email }}<small>{{ account.projects.join(', ') || (account.isAdmin ? 'All the projects' : 'No projects') }}</small></span>
+          <label><input type="checkbox" :aria-label="`${account.email} is an administrator`" :checked="account.isAdmin" :disabled="isBusy" @change="setAdmin(account.email, $event.target.checked, $event.target)"> Administrator</label>
+          <button :if="leaving === account.email" type="button" class="action" :disabled="isBusy" @click="remove(account.email)">Delete the account</button>
+          <span :else class="tools"><button type="button" :aria-label="`Delete the account ${account.email}`" title="Delete" :disabled="isBusy" @click="leaving = account.email"><AppIcon name="trash" /></button></span>
+        </li>
+      </ul>
+    </div>
   </section>
   <section aria-label="Confirming" :hidden="section !== 'confirming' || undefined">
-    <PickOne label="How administrators confirm" :options="CONFIRMS" :now="confirm" :isDisabled="isBusy" @pick="setConfirm($event.detail)" />
+    <div class="tile">
+      <PickOne label="How administrators confirm" :options="CONFIRMS" :now="confirm" :isDisabled="isBusy" @pick="setConfirm($event.detail)" />
+    </div>
   </section>
   <section aria-label="Mail of the server" :hidden="section !== 'mail' || undefined">
-    <form :if="mail !== undefined" class="form" aria-label="Mail" @submit.prevent="saveMail">
+    <form :if="mail !== undefined" class="tile form" aria-label="Mail" @submit.prevent="saveMail">
       <MailFields :mail="mail" />
       <button type="submit" class="action primary" :disabled="isBusy">Try it and save it</button>
       <p :if="isMailSaved" class="hint" role="status">It is saved, and you have a mail.</p>
@@ -145,38 +149,40 @@
   </section>
   <section aria-label="GitHub" :hidden="section !== 'github' || undefined">
     <div :if="github" style="display: contents">
-      <div class="person">
+      <div class="tile person">
         <span><a :href="github.url" target="_blank" rel="noopener">{{ github.name }}</a><small>Connected</small></span>
         <button :if="isUnplugging" type="button" class="action" :disabled="isBusy" @click="unplug()">Disconnect GitHub</button>
         <span :else class="tools"><button type="button" aria-label="Disconnect GitHub" title="Disconnect it. The app is deleted in GitHub" @click="isUnplugging = true"><AppIcon name="trash" /></button></span>
       </div>
-      <h4>Accounts and organizations</h4>
-      <p :if="givenProblem" class="alert" role="alert">{{ givenProblem }}</p>
-      <p :elseif="!given" class="hint">Asking GitHub…</p>
-      <ul :if="given" class="given" aria-label="Accounts of GitHub">
-        <li :each="account in given.accounts" :key="account.id" class="account">
-          <div class="person">
-            <span><b>{{ account.login }}</b><small :if="!account.url">It has not given any repository yet</small></span>
-            <a :if="account.url" class="action" :href="account.url" target="_blank" rel="noopener">Its repositories</a>
-            <a :else class="action" :href="`${github.url}/installations/new`" target="_blank" rel="noopener">Choose its repositories</a>
-            <button :if="outgoing === account.id" type="button" class="action" :disabled="isBusy" @click="takeBack(account.id)">Stop using {{ account.login }}</button>
-            <span :else class="tools"><button type="button" :aria-label="`Stop using ${account.login}`" title="Its designs cannot be published any more" @click="outgoing = account.id"><AppIcon name="trash" /></button></span>
-          </div>
-          <fieldset :if="given.projects.length > 0">
-            <legend>Its repositories are for the owners of</legend>
-            <label :each="project in given.projects" :key="project"><input type="checkbox" :checked="account.projects.includes(project)" :disabled="isBusy" @change="setProject(account, project, $event.target)"> {{ project }}</label>
-          </fieldset>
-        </li>
-        <li :each="account in given.waiting" :key="`waiting-${account.id}`" class="person">
-          <span><b>{{ account.login }}</b><small>It has the app. Add it only if you know whose it is</small></span>
-          <button type="button" class="action primary" :aria-label="`Add ${account.login}`" :disabled="isBusy" @click="give(account.id, [])">Add</button>
-        </li>
-      </ul>
-      <p class="hint">Administrators can choose any of these repositories.</p>
-      <p><a class="action link" :href="`${github.url}/installations/new`" target="_blank" rel="noopener">Add another account</a></p>
-      <p :if="!github.isPublic && given && given.accounts.length + given.waiting.length < 2" class="hint">This app was made when it could only be in one account. To add others, open <a :href="github.url" target="_blank" rel="noopener">its page</a>, and in App settings, Advanced, make it public.</p>
+      <h3>Accounts and organizations</h3>
+      <div class="tile">
+        <p :if="givenProblem" class="alert" role="alert">{{ givenProblem }}</p>
+        <p :elseif="!given" class="hint">Asking GitHub…</p>
+        <ul :if="given" class="given" aria-label="Accounts of GitHub">
+          <li :each="account in given.accounts" :key="account.id" class="account">
+            <div class="person">
+              <span><b>{{ account.login }}</b><small :if="!account.url">It has not given any repository yet</small></span>
+              <a :if="account.url" class="action" :href="account.url" target="_blank" rel="noopener">Its repositories</a>
+              <a :else class="action" :href="`${github.url}/installations/new`" target="_blank" rel="noopener">Choose its repositories</a>
+              <button :if="outgoing === account.id" type="button" class="action" :disabled="isBusy" @click="takeBack(account.id)">Stop using {{ account.login }}</button>
+              <span :else class="tools"><button type="button" :aria-label="`Stop using ${account.login}`" title="Its designs cannot be published any more" @click="outgoing = account.id"><AppIcon name="trash" /></button></span>
+            </div>
+            <fieldset :if="given.projects.length > 0">
+              <legend>Its repositories are for the owners of</legend>
+              <label :each="project in given.projects" :key="project"><input type="checkbox" :checked="account.projects.includes(project)" :disabled="isBusy" @change="setProject(account, project, $event.target)"> {{ project }}</label>
+            </fieldset>
+          </li>
+          <li :each="account in given.waiting" :key="`waiting-${account.id}`" class="person">
+            <span><b>{{ account.login }}</b><small>It has the app. Add it only if you know whose it is</small></span>
+            <button type="button" class="action primary" :aria-label="`Add ${account.login}`" :disabled="isBusy" @click="give(account.id, [])">Add</button>
+          </li>
+        </ul>
+        <p class="hint">Administrators can choose any of these repositories.</p>
+        <p><a class="action link" :href="`${github.url}/installations/new`" target="_blank" rel="noopener">Add another account</a></p>
+        <p :if="!github.isPublic && given && given.accounts.length + given.waiting.length < 2" class="hint">This app was made when it could only be in one account. To add others, open <a :href="github.url" target="_blank" rel="noopener">its page</a>, and in App settings, Advanced, make it public.</p>
+      </div>
     </div>
-    <form :elseif="github === null" class="form" aria-label="GitHub" @submit.prevent="makeApp">
+    <form :elseif="github === null" class="tile form" aria-label="GitHub" @submit.prevent="makeApp">
       <label>Organization <input name="organization" placeholder="Empty for your own account" autocomplete="off" spellcheck="false"></label>
       <p class="hint">Who has the connection. You can add more accounts and organizations later.</p>
       <button type="submit" class="action primary" :disabled="isBusy">Connect GitHub</button>
