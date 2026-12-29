@@ -43,6 +43,6 @@ pub fn export(target: Target, project: &CompiledProject) -> Result<ExportResult,
         Target::React => react::export(project, false),
         Target::Svelte => svelte::export(project, false),
         Target::Jq79 => jq79::export(project),
-        Target::Astro => astro::export(project, false),
+        Target::Astro => astro::export(project, None),
     }
 }

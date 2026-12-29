@@ -14,7 +14,8 @@ fn main() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let html = read(format!("{name}/{name}.html"));
         if !html.is_empty() {
-            let source = ComponentSource { html, css: read(format!("{name}/{name}.css")), fixtures: read(format!("{name}/{name}.fixtures.json")) };
+            let source =
+                ComponentSource { html, css: read(format!("{name}/{name}.css")), fixtures: read(format!("{name}/{name}.fixtures.json")), code: String::new() };
             project.components.insert(name, source);
         }
     }

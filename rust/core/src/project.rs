@@ -11,6 +11,14 @@ pub struct ComponentSource {
     pub css: String,
     /// Text of the fixtures JSON.
     pub fixtures: String,
+    /// Text of the code of a view, which runs in the browser. Empty when there is none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub code: String,
+}
+
+/// The file of the code of a view, next to its HTML.
+pub fn client_file(view: &str) -> String {
+    format!("{view}/{view}.client.ts")
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -48,6 +56,9 @@ pub fn project_files(project: &ProjectSource) -> IndexMap<String, String> {
         for (extension, text) in [("html", &source.html), ("css", &source.css), ("fixtures.json", &source.fixtures)] {
             files.insert(format!("{name}/{name}.{extension}"), text.clone());
         }
+        if !source.code.is_empty() {
+            files.insert(client_file(name), source.code.clone());
+        }
     }
     files
 }
@@ -63,13 +74,14 @@ fn project_from(mut files: IndexMap<String, String>, content: Option<ProjectCont
     for (file, text) in files {
         let Some((name, own)) = file.split_once('/') else { continue };
         let Some(extension) = own.strip_prefix(name).filter(|_| !name.is_empty()) else { continue };
-        if !matches!(extension, ".html" | ".css" | ".fixtures.json") {
+        if !matches!(extension, ".html" | ".css" | ".fixtures.json" | ".client.ts") {
             continue;
         }
         let component = project.components.entry(name.into()).or_default();
         match extension {
             ".html" => component.html = text,
             ".css" => component.css = text,
+            ".client.ts" => component.code = text,
             _ => component.fixtures = text,
         }
     }

@@ -30,6 +30,8 @@
   const ViewPanel = await import('./ViewPanel.html')
   const ImagePicker = await import('./ImagePicker.html')
   const LanguageDialog = await import('./LanguageDialog.html')
+  const CodeDialog = await import('./CodeDialog.html')
+  const { firstCode } = await import('./code')
   const TranslateDialog = await import('./TranslateDialog.html')
   const { closeDialog } = await import('./dialog')
   const InsertPanel = await import('./InsertPanel.html')
@@ -193,6 +195,9 @@
   /** What is done after adding a language. */
   let addingLanguage: { readonly text?: NodePath | undefined } | undefined
   let isListingTexts = false
+  interface Coding { view: string; saved: string; first: string; draft?: string; problem?: string; turn: number }
+  /** The view whose code is open. */
+  let coding: Coding | undefined
   const chooseLanguage = (name: string): void => {
     if (name === ADD) addingLanguage = {}
     else wantedLanguage = name
@@ -313,6 +318,23 @@
   }
   type FromProject = (project: CompiledProject) => Operation[]
   /** With what the changes before this one left. */
+  const codeIn = (view: string): string => source.value?.components[view]?.code ?? ''
+  /** The code that is on its way: until it arrives, there is the one before. */
+  const saving: { code?: Promise<unknown> } = $raw({})
+  const openCode = async (view: string): Promise<void> => {
+    await saving.code
+    if (compiled.value) coding = $raw({ view, saved: codeIn(view), first: firstCode(compiled.value.project, view), turn: 0 })
+  }
+  /** What could not be saved is still there to try again. */
+  const saveCode = async (it: Coding, draft: string | undefined): Promise<void> => {
+    coding = undefined
+    if (draft === undefined) return
+    const again = (problem: string): void => { coding = $raw({ ...it, saved: codeIn(it.view), draft, problem, turn: it.turn + 1 }) }
+    if (codeIn(it.view) !== it.saved) return again('Somebody else changed this code meanwhile. Close it again to leave yours.')
+    const saved = apply(it.view, [{ op: 'setCode', code: draft.trim() ? draft : null }])
+    saving.code = saved
+    if (await saved === undefined) again(problem.value ?? 'It was not saved.')
+  }
   const changeView = async (name: string, ops: Operation[] | FromProject): Promise<void> => {
     if (await apply(name, typeof ops === 'function' ? () => ops(compiled.value!.project) : ops)) wantedAction = undefined
   }
@@ -1161,7 +1183,7 @@
       </ul>
     </div>
 
-    <ExportView :if="mode.value === 'export'" :turn="source.value" :github="github" :name="self.value?.name ?? 'design'" @set="setExport($event.detail)" @open="open($event.detail)" />
+    <ExportView :if="mode.value === 'export'" :turn="source.value" :github="github" :name="self.value?.name ?? 'design'" @set="setExport($event.detail)" @open="open($event.detail)" @code="openCode($event.detail)" />
     <TryView
       :elseif="trying && compiled.value" :project="compiled.value.project" :start="trying" :siteStyles="siteStyles.value" :margin="siteMargin.value" :width="width" :examplesOf="examplesOf"
       @close="trying = undefined"
@@ -1301,7 +1323,7 @@
     <p :if="inspected.value.length > 0 && selectedRow.value?.kind === 'element' && onCanvas.value.length === 0" class="note">This example does not show it. Choose another one to edit its styles.</p>
     <ViewPanel
       :each="it in panelView.value" :key="it.view" :project="it.project" :source="it.source" :language="language.value" :view="it.view" :wanted="wantedAction?.view === it.view ? wantedAction : undefined"
-      @change="changeView(it.view, $event.detail)"
+      @change="changeView(it.view, $event.detail)" @code="openCode(it.view)"
     ><button :if="isMap.value" type="button" class="action" @click="open(it.view)">Open</button></ViewPanel>
     <DesignPanel
       :if="inspected.value.length === 0 && source.value" :values="designValues.value" :brand="brand.value"
@@ -1316,6 +1338,10 @@
   </aside>
   <ImagePicker :if="picking" :current="picking.current" :isBusy="isAdding" @choose="useImage($event.detail)" @file="replaceImage($event.detail)" @close="picking = undefined" />
   <LanguageDialog :if="addingLanguage" :known="languages.value" :isForText="addingLanguage.text !== undefined" @add="saveLanguage($event.detail)" @close="addingLanguage = undefined" />
+  <CodeDialog
+    :each="it in coding ? [coding] : []" :key="it.turn" :view="it.view" :saved="it.saved" :first="it.first" :draft="it.draft" :problem="it.problem"
+    @close="saveCode(it, $event.detail ?? undefined)"
+  />
   <TranslateDialog
     :if="isListingTexts && language.value" :texts="pending.value" :language="language.value" :base="languages.value[0]" :problem="problem.value"
     @save="saveTranslation($event.detail)" @close="isListingTexts = false"

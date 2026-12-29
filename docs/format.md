@@ -84,7 +84,9 @@ What its events do is not in the template. It is in `views.json`:
 
 - `params` are the props that who goes to the view gives, and `state` the ones that events change, with their first value. The other props are data of the user's code.
 - An event goes to a view (`go`, with its params in `with`), changes a boolean of the state (`toggle`) or gives a value to it (`set` and `to`). `$value` is the argument of the
-  event, and is the whole value. An event that is not in `on` is for the user's code.
+  event, and is the whole value. An event that is not in `on` is for the code of the view, or for the user's code in the site.
+- `<view>/<view>.client.ts` is the code of a view, in TypeScript, for a web. It is optional, it runs in the browser of who visits the web, and the format knows nothing of
+  what it says: only whether the name of an event is in it. The canvas and "Try" never run it.
 - `path` is optional. Each part between its slashes is a text or a param. A param that is not in it has to be optional.
   In a site with languages it can be one for each: `{ "es": "/equipo", "en": "/team" }`. The others, such as the map, use the one of the first language.
 - `title` and `description` are what a page says of itself. Each one is a text, or one of the texts of the site: `{ "$content": "pages/team.yml#page.title" }`.

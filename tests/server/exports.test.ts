@@ -51,6 +51,27 @@ describe('exportToSite', () => {
     expect(existsSync(join(root, 'src/design/my-own/my-own.astro'))).toBe(true)
   })
 
+  it('takes the code of a view only to a web, and deletes it alone', async () => {
+    await settings({ export: { astro: { to: '../src/design', as: 'web' }, vue: { to: '../src/vue', as: 'application' } } })
+    await mkdir(join(design, 'ask'))
+    await writeFile(join(design, 'ask/ask.html'), '<template view="ask"><form on-submit="send()"><button>Send</button></form></template>')
+    await writeFile(join(design, 'ask/ask.fixtures.json'), '{ "default": { "props": {} } }')
+    await writeFile(join(design, 'ask/ask.client.ts'), 'export const on = { send: () => {} }\n')
+    const { warnings } = await exportToSite(design)
+    const out = join(root, 'src/design/ask/ask.client.ts')
+    expect(await readFile(out, 'utf8')).toBe('// Generated from ask.client.ts. Do not edit.\nexport const on = { send: () => {} }\n')
+    expect(warnings).toContain('ask: its code, ask.client.ts, is only for a web, so it does not go with this.')
+    expect(existsSync(join(root, 'src/vue/ask/ask.client.ts'))).toBe(false)
+    await rm(join(design, 'ask/ask.client.ts'))
+    expect((await exportToSite(design)).changed).toContain(out)
+    expect(existsSync(out)).toBe(false)
+    expect(existsSync(join(root, 'src/design/ask/ask.astro'))).toBe(true)
+    // One that is of the user stays.
+    await writeFile(out, 'mine')
+    await exportToSite(design)
+    expect(await readFile(out, 'utf8')).toBe('mine')
+  })
+
   it('writes the fonts in a style sheet, which goes when there are none, and leaves the one of the user', async () => {
     const all = { public: '../public', export: { astro: '../src/design', vue: { as: 'application' } } }
     const fonts = { 'Brand Sans': [{ src: '/fonts/a.woff2', weight: '100 900' }], Gone: [{ src: '/fonts/gone.woff2' }] }

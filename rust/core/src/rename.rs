@@ -36,7 +36,7 @@ pub fn rename_value(css: &str, from: &str, to: &str) -> String {
 /// The same in a component. In its markup, `var()` can be in an attribute of an image.
 pub fn rename_value_in(source: &ComponentSource, from: &str, to: &str) -> ComponentSource {
     let uses = |text: &str| replace_where(text, from, to, |before, after| before.trim_end_matches(is_space).ends_with("var(") && ends_name(after));
-    ComponentSource { html: uses(&source.html), css: rename_value(&source.css, from, to), fixtures: uses(&source.fixtures) }
+    ComponentSource { html: uses(&source.html), css: rename_value(&source.css, from, to), fixtures: uses(&source.fixtures), code: source.code.clone() }
 }
 
 /// Whether a component has links to views, which only the views of one app can answer.
@@ -61,7 +61,9 @@ pub fn uses_component(source: &ComponentSource, name: &str) -> bool {
 pub fn rename_component_in(source: &ComponentSource, from: &str, to: &str) -> ComponentSource {
     let tags = |text: &str| replace_where(text, from, to, |before, after| (before.ends_with('<') || before.ends_with("</")) && ends_tag(after));
     let html = replace_where(&tags(&source.html), from, to, |before, after| is_declaration(before, after) || is_link(before, after));
-    ComponentSource { html, css: source.css.clone(), fixtures: tags(&source.fixtures) }
+    // The code of a view imports its types.
+    let code = replace_where(&source.code, from, to, |before, after| (before.ends_with("'./") || before.ends_with("\"./")) && after.starts_with(".types"));
+    ComponentSource { html, css: source.css.clone(), fixtures: tags(&source.fixtures), code }
 }
 
 /// Whether a name is the value of `component` or `view` in a `<template>`.

@@ -57,6 +57,8 @@ pub struct SiteView<'a> {
 pub struct Asset {
     pub content: Cow<'static, [u8]>,
     pub kind: &'static str,
+    /// With gzip, which every browser reads.
+    pub is_compressed: bool,
 }
 
 /// Files that a design can show. No HTML and no scripts: the editor would run them.
@@ -186,7 +188,7 @@ impl Site {
     /// The file at an address, as the site would serve it.
     pub fn read_file(&self, pathname: &str) -> Option<Asset> {
         let (path, kind) = self.find_file(pathname)?;
-        std::fs::read(path).ok().map(|content| Asset { content: content.into(), kind })
+        std::fs::read(path).ok().map(|content| Asset { content: content.into(), kind, is_compressed: false })
     }
 
     /// Where it is, and its kind.

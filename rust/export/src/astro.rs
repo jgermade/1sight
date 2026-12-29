@@ -7,6 +7,7 @@ use onesight_core::model::{
     AttributeText, CompiledProject, ComponentModel, ModelAttribute, ModelElement, ModelInstance, ModelLink, ModelNode, ModelProp, ModelValue,
     ResolvedCondition, ResolvedPath, pascal_case, print_access, print_list, print_resolved, print_rich_text, walk_model,
 };
+use onesight_core::project::{ProjectSource, client_file};
 use onesight_core::semantics::DEFAULT_SLOT;
 use onesight_core::types::{Literal, Type};
 use onesight_core::validate::BOOLEAN_ATTRIBUTES;
@@ -22,13 +23,19 @@ use crate::live::{Live, print_events, print_read};
 /// Boolean attributes that some version of Astro would write as "true".
 const UNKNOWN_TO_ASTRO: [&str; 4] = ["hidden", "inert", "ismap", "multiple"];
 
-/// In a web, links find their address when the page is made, because it depends on the language.
-pub fn export(project: &CompiledProject, is_web: bool) -> Result<ExportResult, FormatError> {
+/// With the source, it is for a web: links find their address when the page is made, because it depends on the language, and the views have their code.
+pub fn export(project: &CompiledProject, web: Option<&ProjectSource>) -> Result<ExportResult, FormatError> {
+    let is_web = web.is_some();
+    let code_in = |name: &str| web.and_then(|source| source.components.get(name)).map(|source| source.code.as_str()).filter(|code| !code.is_empty());
     let mut result = shared_files(project);
     let live = is_web.then(|| Live::of(project)).filter(|live| live.is_used);
     for (name, model) in &project.components {
         let settings = project.views.views.get(name).cloned().unwrap_or_default();
-        result.files.insert(format!("{name}/{name}.astro"), print_component(model, is_web, live.as_ref(), &settings));
+        let code = code_in(name).filter(|_| model.is_view);
+        result.files.insert(format!("{name}/{name}.astro"), print_component(model, is_web, live.as_ref(), &settings, code.is_some()));
+        if let Some(code) = code {
+            result.files.insert(client_file(name), format!("// Generated from {name}.client.ts. Do not edit.\n{code}"));
+        }
         result.files.insert(format!("{name}/{name}.css"), scoped_css(model)?);
         result.warnings.extend(warnings_for(model, live.is_some()));
     }
@@ -74,7 +81,7 @@ fn warnings_for(model: &ComponentModel, is_live: bool) -> Vec<String> {
     warnings
 }
 
-fn print_component(model: &ComponentModel, is_web: bool, live: Option<&Live>, settings: &ViewSettings) -> String {
+fn print_component(model: &ComponentModel, is_web: bool, live: Option<&Live>, settings: &ViewSettings, has_code: bool) -> String {
     let instances = code::instances(model);
     let names = Names::new(&["Props", "Astro", "Fragment", "Live", "On", "Shown"], &instances);
     let mut script = vec![format!("// Generated from {}.html. Do not edit.", model.name)];
@@ -86,7 +93,9 @@ fn print_component(model: &ComponentModel, is_web: bool, live: Option<&Live>, se
     script.push(format!("import './{}.css'", model.name));
     let goes = settings.on.values().any(|action| matches!(action, Action::Go(_)));
     let has_links = is_web && goes || is_web && elements(&model.root).iter().any(|element| element.link.is_some());
-    if has_links {
+    let is_live_view = live.is_some() && model.is_view && !model.events.is_empty();
+    let has_language = has_links || is_live_view;
+    if has_language {
         script.push("import { address as $address, currentIn as $currentIn, languageOf as $languageOf } from '../addresses'".into());
     }
     let (mut members, mut own) = (names.print_props(model), prop_names(model));
@@ -104,11 +113,11 @@ fn print_component(model: &ComponentModel, is_web: bool, live: Option<&Live>, se
         script.push(format!("\ninterface Props {{\n{}\n}}\n", members.join("\n")));
         script.push(format!("const {} = Astro.props", print_pattern(&own, WIDTH - 24)));
     }
-    if has_links {
+    if has_language {
         script.push("const $language = $languageOf(Astro.url)".into());
     }
     let mut markup = Printer { component: &model.name, is_web, chosen: None, live }.node(&model.root, 0);
-    let is_live_view = live.is_some() && model.is_view && !model.events.is_empty();
+    let name = &model.name;
     if is_live_view {
         let state: Vec<&str> = settings.state.keys().map(String::as_str).collect();
         script.push(format!(
@@ -117,9 +126,16 @@ fn print_component(model: &ComponentModel, is_web: bool, live: Option<&Live>, se
         ));
         script.push(format!("const $on: On = {{\n{}\n}}", print_events(model, settings).join("\n")));
         markup += &format!(
-            "\n<script type=\"application/json\" id=\"onesight-state\" set:html={{$inScript({{ {} }})}} />\n<script>import '../live.client'</script>",
-            state.join(", ")
+            "\n<script type=\"application/json\" id=\"onesight-state\" data-view=\"{name}\" data-language={{$language}} set:html={{$inScript({{ {} }})}} />\n<script>{}</script>",
+            state.join(", "),
+            if has_code {
+                format!("import {{ hear }} from '../live.client'; import * as code from './{name}.client'; hear('{name}', code)")
+            } else {
+                "import '../live.client'".into()
+            }
         );
+    } else if has_code {
+        markup += &format!("\n<script>import './{name}.client'</script>");
     }
     format!("---\n{}\n---\n\n{markup}\n", script.join("\n"))
 }
@@ -143,7 +159,7 @@ impl Printer<'_> {
             ModelNode::Expression { path, .. } if self.is_live(path) => {
                 let read = print_read(path, false);
                 format!(
-                    "{{{read} && <Fragment set:html={{`<!--onesight-text ${{$inComment({read})}}-->`}} />}}{{{}}}{{{read} && <Fragment set:html=\"<!--/onesight-->\" />}}",
+                    "{{{read} && <Fragment set:html={{`<!--onesight-text ${{$inComment({read})}}-->`}} />}}{{{}}}{{{read} && <Fragment set:html={{'<!--/onesight-->'}} />}}",
                     print_access(path)
                 )
             }

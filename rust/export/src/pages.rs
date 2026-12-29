@@ -152,12 +152,14 @@ pub struct CodeTypes<'a> {
     /// Members of the context of every function, besides the language, the params and the data.
     pub context: &'a str,
     pub shared_context: &'a str,
+    /// Whether the code also changes the state of the page.
+    pub has_state: bool,
 }
 
 /// `Data`, `Params`, `Load` and `Head`, and then what `more` adds.
 pub fn add_types(result: &mut ExportResult, pages: &[Page], types: &CodeTypes, more: impl Fn(&Page, &Names) -> String) {
-    let CodeTypes { from, imports, shared_imports, context, shared_context } = types;
-    let own = ["Data", "Params", "Context", "Pages", "Load", "Head", "Language", "Handlers", "Use", "Shared"];
+    let CodeTypes { from, imports, shared_imports, context, shared_context, has_state } = types;
+    let own = ["Data", "Params", "Context", "Pages", "Load", "Head", "Language", "Handlers", "Use", "Shared", "State", "Moment"];
     let names = Names::new(&own, &BTreeSet::new());
     let print = |title: &str, members: Vec<String>| {
         if members.is_empty() {
@@ -169,13 +171,18 @@ pub fn add_types(result: &mut ExportResult, pages: &[Page], types: &CodeTypes, m
     for page in pages {
         let name = &page.model.name;
         let events = page.model.events.values().flatten().map(|member| &member.kind);
-        let used = page.model.props.iter().filter(|prop| !page.settings.state.contains_key(&prop.name)).map(|prop| &prop.kind);
+        let used = page.model.props.iter().filter(|prop| *has_state || !page.settings.state.contains_key(&prop.name)).map(|prop| &prop.kind);
         let mut text = format!("// Generated from {name}.html. Do not edit.\n");
         text.extend(names.import_types(used.chain(events)).map(|line| line + "\n"));
         text += &format!("import type {{ {imports} }} from '../{from}'\n\n");
         text += &print("Data", page.members(&names, |name| page.is_data(name)));
         text += &print("Params", page.members(&names, |name| page.is_param(name)));
         text += &format!("export interface Context {{ language: Language; params: Params; data: Data; {context} }}\n\n");
+        if *has_state {
+            text += "/** What changes in the page. */\n";
+            text += &print("State", page.members(&names, |name| page.settings.state.contains_key(name)));
+            text += "\n";
+        }
         text += &format!("/** In `{name}.code.ts`, as `export const load: Load`. Each one is optional. */\n");
         text += "export type Load = (page: Context) => Partial<Data> | Promise<Partial<Data>>\n";
         text += "/** The title and the description, when they depend on the data. */\n";
@@ -209,6 +216,36 @@ pub struct Asked {
     pub events: Vec<String>,
     /// Its address has params, so somebody has to say which pages there are.
     pub has_pages: bool,
+}
+
+/// Whether a text has a name, and not as a part of a longer one.
+pub fn has_word(text: &str, word: &str) -> bool {
+    let is_part = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    text.match_indices(word).any(|(at, _)| !text[..at].ends_with(is_part) && !text[at + word.len()..].starts_with(is_part))
+}
+
+/// The events that a view of a web does nothing with, neither in the design nor in its code.
+pub fn unheard_in_web(source: &ProjectSource, page: &Page) -> Vec<String> {
+    let code = source.components.get(&page.model.name).map(|source| source.code.as_str()).unwrap_or_default();
+    unheard(page).into_iter().filter(|event| !has_word(code, event)).collect()
+}
+
+/// `Handlers`, with the events that the design does nothing with.
+pub fn print_handlers(page: &Page, names: &Names, about: &str, context: &str) -> String {
+    let handlers: Vec<String> = unheard(page)
+        .iter()
+        .map(|event| {
+            let value = names.print_value(page.model.events[event].as_ref());
+            let value = if value.is_empty() { value } else { format!("{value}, ") };
+            format!("  {event}?: ({value}{context}) => void | Promise<void>")
+        })
+        .collect();
+    let text = if handlers.is_empty() {
+        "export type Handlers = Record<never, never>\n".into()
+    } else {
+        format!("export interface Handlers {{\n{}\n}}\n", handlers.join("\n"))
+    };
+    format!("\n/** {about} */\n{text}")
 }
 
 /// Its events that the design does nothing with.

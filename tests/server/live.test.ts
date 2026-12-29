@@ -1,8 +1,10 @@
+import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { dirname, extname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { chromium, type Browser, type Page } from 'playwright'
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest'
 import { checkMenus, menus, menusSettings } from './menus.js'
@@ -47,6 +49,26 @@ const files: Record<string, string> = {
   'design/team/team.fixtures.json': fixtures({}),
   'design/person/person.html': '<template view="person" props="name: string"><h1>{name}</h1></template>',
   'design/person/person.fixtures.json': fixtures({ name: 'Ada' }),
+  'design/ask/ask.html': `<template view="ask" props="isSending: boolean; result: string; choice: string">
+  <main><form action="/none/" on-submit="send()"><input name="email"><button disabled="{isSending}">Send</button></form>
+    <button type="button" class="pick" on-click="pick(choice)">Pick</button><p class="result">{result}</p></main>
+</template>`,
+  'design/ask/ask.fixtures.json': fixtures({ isSending: true, result: 'x', choice: 'b' }),
+  'design/ask/ask.client.ts': `import type { Handlers } from './ask.types'
+
+export const on: Handlers = {
+  send: async ({ form, set, state, language, event }) => {
+    set({ isSending: true })
+    const email = new FormData(form!).get('email')
+    await new Promise((done) => setTimeout(done, 200))
+    set({ isSending: false, result: \`\${email} \${language || 'none'} \${state.isSending} \${event.type}\` })
+  },
+  pick: (value, { set, element }) => set({ result: \`\${value} \${element.className}\` }),
+}
+`,
+  'design/plain/plain.html': '<template view="plain"><h1>Plain</h1></template>',
+  'design/plain/plain.fixtures.json': fixtures({}),
+  'design/plain/plain.client.ts': "document.title = 'From the code'\n",
   ...menus,
   'design/views.json': JSON.stringify({
     start: 'home',
@@ -59,6 +81,7 @@ const files: Record<string, string> = {
         },
       },
       menus: menusSettings,
+      ask: { state: { isSending: false, result: '' } },
       team: { params: ['q'] },
       person: { path: '/team/{name}', params: ['name'] },
     },
@@ -78,6 +101,7 @@ beforeAll(async () => {
   }
   const { errors, problems, warnings } = await exportToSite(join(root, 'design'))
   expect([errors, problems]).toEqual([[], []])
+  expect(warnings).not.toContainEqual(expect.stringMatching(/^ask: nothing/))
   expect(warnings).toContainEqual(expect.stringContaining('home: nothing in the design says what "send" does.'))
   const { build } = await import('astro')
   await build({
@@ -162,6 +186,33 @@ it('gives the rest to a script of the site, or to the browser', async () => {
   await page.locator('.own button').click()
   await page.waitForURL('**/team/?')
   expect(errors).toEqual([])
+})
+
+it('runs the code of the design with the events of its view, and only there', async () => {
+  await page.goto(`${address}ask/`)
+  await page.locator('input').fill('ada@example.com')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect.poll(() => page.getByRole('button', { name: 'Send' }).isDisabled()).toBe(true)
+  await expect.poll(() => page.locator('.result').innerText()).toBe('ada@example.com none false submit')
+  expect(await page.getByRole('button', { name: 'Send' }).isDisabled()).toBe(false)
+  await page.locator('.pick').click()
+  expect(await page.locator('.result').innerText()).toBe('b pick')
+  expect(page.url()).toBe(`${address}ask/`)
+  // Without events there is only the code.
+  await page.goto(`${address}plain/`)
+  await expect.poll(() => page.title()).toBe('From the code')
+  expect(errors).toEqual([])
+})
+
+it('gives types to the code of the design', async () => {
+  const config = { compilerOptions: { target: 'ESNext', module: 'ESNext', moduleResolution: 'bundler', lib: ['ESNext', 'DOM', 'DOM.Iterable'], strict: true, noEmit: true, types: [], skipLibCheck: true }, files: ['src/env.d.ts', 'src/design/ask/ask.client.ts'] }
+  await writeFile(join(root, 'src/env.d.ts'), 'interface ImportMeta { readonly env: Record<string, string> }\n')
+  await writeFile(join(root, 'tsconfig.json'), JSON.stringify(config))
+  const check = () => promisify(execFile)(fileURLToPath(new URL('../../node_modules/.bin/tsc', import.meta.url)), ['-p', root]).then(() => '', ({ stdout }) => stdout as string)
+  expect(await check()).toBe('')
+  const file = join(root, 'src/design/ask/ask.client.ts')
+  await writeFile(file, (await readFile(file, 'utf8')).replace('isSending: false', 'isSent: false'))
+  expect(await check()).toContain("'isSent' does not exist")
 })
 
 it('closes a menu with Escape, or with a click out of it', async () => {

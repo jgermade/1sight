@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use indexmap::{IndexMap, IndexSet};
 use onesight_core::diagnostics::FormatError;
 use onesight_core::model::{CompiledProject, compile_project};
-use onesight_core::project::ProjectSource;
+use onesight_core::project::{ProjectSource, client_file};
 use onesight_core::validate::is_view_name;
 use onesight_export::application::{self, ApplicationOptions, Router};
 use onesight_export::pages::{SHARED_CODE, UNFINISHED};
@@ -113,7 +113,7 @@ pub fn code_of(
     with_code: &IndexSet<String>,
 ) -> Result<ExportResult, FormatError> {
     let (prefix_first, end_slash) = (settings.prefix_first, settings.end_slash);
-    match settings.shape {
+    let mut result = match settings.shape {
         Shape::Components => export(target, project),
         Shape::Application => {
             let router = match settings.router {
@@ -124,7 +124,23 @@ pub fn code_of(
             application::export(project, source, ApplicationOptions { target, router, prefix_first, end_slash, with_code })
         }
         Shape::Web => web::export(project, source, WebOptions { prefix_first, end_slash, is_server: settings.render == Render::Server, with_code }),
+    }?;
+    if settings.shape != Shape::Web {
+        let written = source.components.iter().filter(|(_, component)| !component.code.is_empty());
+        result.warnings.extend(written.map(|(name, _)| format!("{name}: its code, {name}.client.ts, is only for a web, so it does not go with this.")));
     }
+    Ok(result)
+}
+
+/// The files that say which types the code of a view has, as a web of Astro gets them. None if the design has errors.
+pub fn types_of(directory: &Path, view: &str) -> io::Result<IndexMap<String, String>> {
+    let source = load_layers(directory)?.project;
+    let Ok(project) = compile_project(&source) else { return Ok(IndexMap::new()) };
+    let settings = load_settings(directory)?.settings.export.get(&Target::Astro).filter(|settings| settings.shape == Shape::Web).cloned();
+    let settings = settings.map_or_else(|| serde_json::from_value(serde_json::json!({ "as": "web" })).map_err(io::Error::other), Ok)?;
+    let Ok(code) = code_of(Target::Astro, &settings, &project, &source, &IndexSet::new()) else { return Ok(IndexMap::new()) };
+    let own = format!("{view}/{view}.types.ts");
+    Ok(code.files.into_iter().filter(|(name, _)| *name == own || matches!(name.as_str(), "types.ts" | "addresses.ts")).collect())
 }
 
 /// The views whose code the user wrote, in the directory of the export that `read` knows.
@@ -194,16 +210,19 @@ fn remove_gone(output: &Path, project: &CompiledProject, files: &IndexMap<String
             removed.push(entry.path);
             continue;
         }
-        if !entry.is_directory || !is_view_name(&entry.name) || project.components.contains_key(&entry.name) {
+        if !entry.is_directory || !is_view_name(&entry.name) {
             continue;
         }
+        let is_there = project.components.contains_key(&entry.name);
         for file in children(&entry.path)? {
-            if file.is_file && is_of(&std::fs::read(&file.path)?, &entry.name) {
+            // A view can stay without its code.
+            let is_gone = !is_there || format!("{}/{}", entry.name, file.name) == client_file(&entry.name) && !files.contains_key(&client_file(&entry.name));
+            if is_gone && file.is_file && is_of(&std::fs::read(&file.path)?, &entry.name) {
                 std::fs::remove_file(&file.path)?;
                 removed.push(file.path);
             }
         }
-        // It may have something else.
+        // It may have something else, and then it stays.
         let _ = std::fs::remove_dir(&entry.path);
     }
     Ok(removed)

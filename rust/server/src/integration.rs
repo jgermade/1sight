@@ -8,7 +8,7 @@ use onesight_core::json::{print_json, quote};
 use onesight_core::model::{CompiledProject, compile_project, pascal_case};
 use onesight_core::project::ProjectSource;
 use onesight_export::Target;
-use onesight_export::pages::{Page, SHARED_CODE, UNFINISHED, asked_by, pages_of, starter, unheard};
+use onesight_export::pages::{Page, SHARED_CODE, UNFINISHED, asked_by, has_word, pages_of, starter, unheard_in_web};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -116,7 +116,7 @@ pub fn exports_of(directory: &Path, repository: Option<&Repository>) -> io::Resu
             let name = &page.model.name;
             let asked = project.as_ref().map(|project| asked_by(project, &source, page, settings.shape == Shape::Web, settings.render == Render::Server));
             let (data, events, has_pages) = asked.map(|asked| (asked.data, asked.events, asked.has_pages)).unwrap_or_default();
-            let outside = if settings.shape == Shape::Web { unheard(page) } else { Vec::new() };
+            let outside = if settings.shape == Shape::Web { unheard_in_web(&source, page) } else { Vec::new() };
             let (code, text) = file_at(&code_file(name));
             let is_missing = |name: &&String, all: &str| !has_word(all, name);
             let missing_data = data.iter().filter(|name| is_missing(name, &text) && is_missing(name, &shared_text));
@@ -142,11 +142,6 @@ pub fn written_exports(directory: &Path) -> io::Result<Map<String, Value>> {
     let text = read_optional(&directory.join(SETTINGS))?;
     let json: Value = text.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
     Ok(json.get("export").and_then(Value::as_object).cloned().unwrap_or_default())
-}
-
-fn has_word(text: &str, word: &str) -> bool {
-    let is_part = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
-    text.match_indices(word).any(|(at, _)| !text[..at].ends_with(is_part) && !text[at + word.len()..].starts_with(is_part))
 }
 
 /// The framework of the closest package, and a directory for the code in it.

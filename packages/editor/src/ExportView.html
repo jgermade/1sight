@@ -97,7 +97,7 @@
       </section>
     </div>
     <p :if="codeProblem && it.target === place.value?.target" class="alert" role="alert">{{ codeProblem }}</p>
-    <CodeLeft :each="one in (coded?.targets ?? []).filter(({ target }) => target === it.target)" :key="one.target" :exporting="one" @open="$emit('open', $event.detail)" @begun="read()" />
+    <CodeLeft :each="one in (coded?.targets ?? []).filter(({ target }) => target === it.target)" :key="one.target" :exporting="one" @open="$emit('open', $event.detail)" @code="$emit('code', $event.detail)" @begun="read()" />
     <details :if="it.notes.length > 0" class="notes">
       <summary>{{ it.notes.length === 1 ? 'One thing' : `${it.notes.length} things` }} to know</summary>
       <ul><li :each="note, index in it.notes" :key="index">{{ note }}</li></ul>

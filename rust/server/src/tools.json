@@ -611,6 +611,28 @@
                 "properties": {
                   "op": {
                     "type": "string",
+                    "const": "setCode"
+                  },
+                  "code": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "All of it, in TypeScript. null takes it away."
+                  }
+                },
+                "required": [
+                  "op",
+                  "code"
+                ],
+                "additionalProperties": false,
+                "description": "Write the code of a view, for the events that its \"on\" does not say. It runs in the browser, in a web, and never in the editor: import type { Handlers } from './contact.types'\\nexport const on: Handlers = { send: async ({ form, state, set, language, element, event }) => { … } }. An event with a value has it before: (value, { set }). The browser does not send a form whose event is here. For what the page shows, such as a message, change the state with set() and leave the texts in the markup. An address of the site is import.meta.env.PUBLIC_NAME. It has no packages, and everybody can read it: no keys."
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
                     "const": "setStart"
                   }
                 },

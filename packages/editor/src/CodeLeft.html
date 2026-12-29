@@ -27,6 +27,7 @@
       <small :if="stateOf(one) !== 'none'">{{ one.exists ? 'It is in' : one.is_waiting ? 'With the next Publish, it will be in' : 'It goes in' }} <code>{{ one.file }}</code></small>
     </span>
     <button :if="exporting.has_place && !one.exists && !one.is_waiting && stateOf(one) !== 'none'" type="button" class="action" :aria-label="`Start the code of ${one.view}`" title="A first version of the file, once. Then it is yours" @click="begin(one.view)">Start its code</button>
+    <button :if="one.outside.length > 0" type="button" class="action" :aria-label="`Write the code of ${one.view}`" title="It is kept with the design, and goes with it" @click="$emit('code', one.view)">Write it here</button>
   </li>
 </ul>
 <p :if="left.length > 0 && !exporting.has_place" class="hint">That code is of your site. Choose above where the design goes, and 1sight can start it.</p>

@@ -135,6 +135,10 @@ pub enum Operation {
     SetView {
         settings: Map<String, Value>,
     },
+    /// Writes the code of the view, which runs in the browser with the events that `on` does not say. `null` takes it away.
+    SetCode {
+        code: Option<String>,
+    },
     /// Makes the view the first one that is shown.
     SetStart,
     /// Creates or replaces a shared type. A member name ending in `?` is optional.
@@ -164,6 +168,7 @@ impl Operation {
             Self::AddVariant { .. } => "addVariant",
             Self::SetFixture { .. } => "setFixture",
             Self::SetView { .. } => "setView",
+            Self::SetCode { .. } => "setCode",
             Self::SetStart => "setStart",
             Self::SetType { .. } => "setType",
         }
@@ -258,10 +263,15 @@ fn apply_one(project: &mut ProjectSource, name: &str, operation: &Operation) -> 
         project.types = set_type(&project.types, name, members)?;
         return Ok(());
     }
-    if matches!(operation, Operation::SetView { .. } | Operation::SetStart) {
+    if matches!(operation, Operation::SetView { .. } | Operation::SetCode { .. } | Operation::SetStart) {
         let is_view = project.components.get(name).is_some_and(|source| is_view(&source.html));
         if !is_view {
             return fail(format!("There is no view \"{name}\"."));
+        }
+        if let Operation::SetCode { code } = operation {
+            let code = code.as_deref().unwrap_or_default().trim_end();
+            project.components[name].code = if code.is_empty() { String::new() } else { format!("{code}\n") };
+            return Ok(());
         }
         let changed = if let Operation::SetView { settings } = operation { set_view(&project.views, name, settings) } else { set_start(&project.views, name) };
         project.views = changed.map_err(Problem)?;
@@ -286,7 +296,7 @@ fn apply_one(project: &mut ProjectSource, name: &str, operation: &Operation) -> 
             insert_at(root, &[], 0, parse(html)?, "")?;
         }
         let fixtures = print_json(&json!({ "default": { "props": {} } }));
-        project.components.insert(name.into(), ComponentSource { html: serialize(&nodes) + "\n", css: String::new(), fixtures });
+        project.components.insert(name.into(), ComponentSource { html: serialize(&nodes) + "\n", css: String::new(), fixtures, code: String::new() });
         return Ok(());
     }
     if let Operation::RemoveProp { name: prop } = operation {
@@ -361,6 +371,7 @@ fn change_component(source: &mut ComponentSource, operation: &Operation) -> Resu
         | Operation::CopyProps { .. }
         | Operation::RemoveProp { .. }
         | Operation::SetView { .. }
+        | Operation::SetCode { .. }
         | Operation::SetStart
         | Operation::SetType { .. } => {
             return fail("This operation is not of a component.");

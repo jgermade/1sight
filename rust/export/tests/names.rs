@@ -12,7 +12,12 @@ const HTML: &str = r#"<template component="x-card" props="title?: RichText; size
 "#;
 
 fn files(target: Target) -> IndexMap<String, String> {
-    let source = ComponentSource { html: HTML.into(), css: ".card { top: 0 }\n".into(), fixtures: r#"{ "default": { "props": {} } }"#.into() };
+    let source = ComponentSource {
+        html: HTML.into(),
+        css: ".card { top: 0 }\n".into(),
+        fixtures: r#"{ "default": { "props": {} } }"#.into(),
+        ..ComponentSource::default()
+    };
     let project = ProjectSource { components: IndexMap::from([("x-card".to_owned(), source)]), ..ProjectSource::default() };
     let result = export(target, &compile_project(&project).unwrap()).unwrap();
     assert_eq!(result.warnings, Vec::<String>::new());
