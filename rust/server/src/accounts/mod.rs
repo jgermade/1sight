@@ -635,7 +635,7 @@ impl Accounts {
         // While an update goes on, the cluster can take some seconds to answer.
         let (progress, unknown) = self.updates.progress().map_or_else(|error| (None, Some(error)), |progress| (progress, None));
         let answer = json!({
-            "version": VERSION, "newer": newer, "notes": newer.as_deref().map(Updates::notes), "isChecked": Updates::is_checked(), "canInstall": self.updates.can_install(),
+            "version": VERSION, "newer": newer, "notes": newer.as_deref().map(Updates::notes), "isChecked": Updates::is_checked(), "canInstall": self.updates.can_install(), "turnOn": self.updates.turn_on(),
             "command": Updates::command(), "progress": progress, "problem": problem.or(unknown),
         });
         send_json(200, &answer)

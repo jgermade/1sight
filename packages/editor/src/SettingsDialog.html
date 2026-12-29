@@ -1,0 +1,54 @@
+<!-- What a person sets for them, and an administrator for the server: a menu, and one section at a time. -->
+<script :setup="{ isAdmin, newer, start, projects, entries }: Props" lang="ts">
+  import type { Entry, Project } from './entries'
+  import type { SettingsSection } from './settings-sections'
+
+  interface Props {
+    isAdmin: boolean
+    /** The version that is out, if it is not this one. */
+    newer: string | null
+    /** The section that is seen first. */
+    start: SettingsSection
+    projects: readonly Project[]
+    entries: readonly Entry[]
+  }
+
+  const AppIcon = await import('./AppIcon.html')
+  const AccountSettings = await import('./AccountSettings.html')
+  const ServerSettings = await import('./ServerSettings.html')
+  const CloseButton = await import('./CloseButton.html')
+  const { openDialog } = await import('./dialog')
+  const { SETTINGS } = await import('./settings-sections')
+
+  let section: SettingsSection = start
+  $: groups = SETTINGS.filter(({ isForAdmins }) => isAdmin || !isForAdmins)
+  $: seen = SETTINGS.flatMap(({ sections }) => sections).find(({ id }) => id === section)!
+  const show = (id: SettingsSection): void => {
+    section = id
+    $self('.settings-body')?.scrollTo(0, 0)
+  }
+
+  await $mounted()
+  openDialog($self('dialog'), () => $emit('close'))
+</script>
+
+<dialog class="window settings" aria-label="Settings">
+  <header>
+    <h2>Settings</h2>
+    <CloseButton />
+  </header>
+  <nav aria-label="Sections">
+    <div :each="group in groups" :key="group.title" role="group" :aria-label="group.title">
+      <small :if="groups.length > 1" aria-hidden="true">{{ group.title }}</small>
+      <button :each="item in group.sections" :key="item.id" type="button" :aria-current="item.id === section ? 'page' : undefined" @click="show(item.id)"><AppIcon :name="item.icon" />{{ item.label }}<span :if="item.id === 'version' && newer" class="badge">{{ newer }}</span></button>
+    </div>
+  </nav>
+  <div class="settings-body">
+    <div class="settings-title">
+      <AppIcon :name="seen.icon" />
+      <div><h3>{{ seen.label }}</h3><p class="hint">{{ seen.text }}</p></div>
+    </div>
+    <AccountSettings :section="section" :projects="projects" :entries="entries" />
+    <ServerSettings :if="isAdmin" :section="section" />
+  </div>
+</dialog>

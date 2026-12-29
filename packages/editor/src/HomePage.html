@@ -1,14 +1,14 @@
 <!-- The first screen: every project, with its brands and the apps of each one. -->
 <script :setup lang="ts">
   import type { Entry, Look, Project } from './entries'
+  import type { SettingsSection } from './settings-sections'
 
   const AppIcon = await import('./AppIcon.html')
   const ComponentThumb = await import('./ComponentThumb.html')
   const EntryForm = await import('./EntryForm.html')
-  const AccountDialog = await import('./AccountDialog.html')
   const NamingDialog = await import('./NamingDialog.html')
   const PeopleDialog = await import('./PeopleDialog.html')
-  const ServerDialog = await import('./ServerDialog.html')
+  const SettingsDialog = await import('./SettingsDialog.html')
   const { closeDialog } = await import('./dialog')
   const { leftOut } = await import('./api')
   const { filesOf, lookOf } = await import('./entries')
@@ -16,8 +16,10 @@
   let projects: readonly Project[] | undefined
   /** Whose screen it is, in a server. */
   let account: { email: string; isAdmin: boolean; newer: string | null } | null = null
-  /** The project whose people are shown, or another dialog. */
-  let dialog: Project | 'account' | 'server' | undefined
+  /** The project whose people are shown. */
+  let peopleOf: Project | undefined
+  /** The section where the settings open. */
+  let settings: SettingsSection | undefined
   let entries: readonly Entry[] = []
   let looks: ReadonlyMap<string, Look> = new Map()
   let problem: string | undefined
@@ -65,7 +67,7 @@
       // GitHub sends here who has just added an account of it.
       if (account?.isAdmin && new URLSearchParams(location.search).has('installation_id')) {
         history.replaceState(null, '', location.pathname)
-        dialog = 'server'
+        settings = 'github'
       }
       entries = found.entries
       document.title = `${found.name} · 1sight`
@@ -148,8 +150,7 @@
   <header class="home-bar">
     <svg class="logo" viewBox="0 18 120 84" role="img" aria-label="1sight"><path d="M38 28 10 60 38 92M82 28 110 60 82 92" /><path class="one" d="M51 45 64 34V86" /></svg>
     <h1>Projects</h1>
-    <button :if="account?.isAdmin" type="button" class="action" @click="dialog = 'server'"><AppIcon name="server" />Server<span :if="account.newer" class="badge" :title="`1sight ${account.newer} is out`">{{ account.newer }}</span></button>
-    <button :if="account" type="button" class="action" @click="dialog = 'account'"><AppIcon name="person" />{{ account.email }}</button>
+    <button :if="account" type="button" class="action" :title="account.email" @click="settings = account.newer ? 'version' : 'account'"><AppIcon name="settings" />Settings<span :if="account.newer" class="badge" :title="`1sight ${account.newer} is out`">{{ account.newer }}</span></button>
     <button :if="!account || account.isAdmin" type="button" class="action" @click="naming = { kind: 'project' }"><AppIcon name="plus" />New project</button>
   </header>
   <p :if="problem && !asked" class="alert" role="alert">{{ problem }}</p>
@@ -177,7 +178,7 @@
           <button type="button" :aria-label="`Rename the project ${project.name}`" title="Rename" @click="renaming = `project ${project.path}`"><AppIcon name="pencil" /></button>
           <button :if="project.path !== ''" type="button" :aria-label="`Delete the project ${project.name}`" title="Delete" :disabled="isBusy" @click="remove('project', project)"><AppIcon name="trash" /></button>
         </span>
-        <button :if="project.role === 'owner' && project.path !== ''" type="button" class="action people-of" @click="dialog = project"><AppIcon name="people" />People<span class="unseen"> of {{ project.name }}</span></button>
+        <button :if="project.role === 'owner' && project.path !== ''" type="button" class="action people-of" @click="peopleOf = project"><AppIcon name="people" />People<span class="unseen"> of {{ project.name }}</span></button>
         <button type="button" class="action" @click="naming = { kind: 'brand', project: project.path }"><AppIcon name="brand" />New brand<span class="unseen"> of {{ project.name }}</span></button>
       </header>
       <section :each="group in groups" :key="group.brand?.path ?? ' '" :with="group" class="home-group" :aria-label="brand?.name ?? 'Apps without a brand'">
@@ -224,7 +225,6 @@
     @create="create($event.detail)"
     @close="naming = undefined, problem = undefined"
   />
-  <AccountDialog :if="dialog === 'account'" :projects="projects" :entries="entries" @close="dialog = undefined" />
-  <ServerDialog :elseif="dialog === 'server'" @close="dialog = undefined" />
-  <PeopleDialog :elseif="dialog" :project="dialog" :own="account?.email" @close="dialog = undefined, load()" />
+  <SettingsDialog :if="settings" :isAdmin="account?.isAdmin === true" :newer="account?.newer ?? null" :start="settings" :projects="projects" :entries="entries" @close="settings = undefined" />
+  <PeopleDialog :if="peopleOf" :project="peopleOf" :own="account?.email" @close="peopleOf = undefined, load()" />
 </div>

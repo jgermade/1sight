@@ -9,6 +9,8 @@
     readonly isChecked: boolean
     readonly canInstall: boolean
     readonly command: string
+    /** What lets it be updated from here, where it can be. */
+    readonly turnOn: string | null
     readonly progress: { readonly version: string; readonly phase: 'waiting' | 'running' | 'done' | 'failed'; readonly message: string } | null
     readonly problem: string | null
   }
@@ -63,22 +65,28 @@
   })
 </script>
 
-<section aria-label="Version">
-  <h3>Version</h3>
+<div>
   <p :if="problem" class="alert" role="alert">{{ problem }}</p>
-  <div :if="found" class="person">
-    <span>1sight {{ found.version }}
-      <small :if="isGoing" role="status">{{ isAway ? 'It is starting again.' : `${found.progress?.version}: ${found.progress?.message}` }}</small>
-      <small :elseif="found.newer">{{ found.newer }} is out. <a :href="found.notes" target="_blank" rel="noopener">What is new</a></small>
-      <small :elseif="found.isChecked">You have the last one that is known.</small>
-      <small :else>It does not look for new versions.</small>
-    </span>
-    <button :if="found.newer && found.canInstall" type="button" class="action primary" :disabled="isBusy || isGoing" @click="install(found.newer)">Update to {{ found.newer }}</button>
-    <button :elseif="found.isChecked && !found.newer" type="button" class="action" :disabled="isBusy" @click="attempt(() => look(true))">Look now</button>
+  <div class="tile">
+    <div :if="found" class="person">
+      <span>1sight {{ found.version }}
+        <small :if="isGoing" role="status">{{ isAway ? 'It is starting again.' : `${found.progress?.version}: ${found.progress?.message}` }}</small>
+        <small :elseif="found.newer">{{ found.newer }} is out. <a :href="found.notes" target="_blank" rel="noopener">What is new</a></small>
+        <small :elseif="found.isChecked">You have the last one that is known.</small>
+        <small :else>It does not look for new versions.</small>
+      </span>
+      <button :if="found.newer && found.canInstall" type="button" class="action primary" :disabled="isBusy || isGoing" @click="install(found.newer)">Update to {{ found.newer }}</button>
+      <button :elseif="found.isChecked && !found.newer" type="button" class="action" :disabled="isBusy" @click="attempt(() => look(true))">Look now</button>
+    </div>
+    <p :if="found?.progress?.phase === 'failed' && !isGoing" class="alert" role="alert">{{ found.progress.message }}</p>
+    <div :if="found?.newer && !found.canInstall">
+      <p class="hint">To update it, where it is installed:</p>
+      <code class="command">{{ found.command }}</code>
+    </div>
   </div>
-  <p :if="found?.progress?.phase === 'failed' && !isGoing" class="alert" role="alert">{{ found.progress.message }}</p>
-  <div :if="found?.newer && !found.canInstall">
-    <p class="hint">To update it, where it is installed:</p>
-    <code class="command">{{ found.command }}</code>
+  <h3 :if="found?.turnOn">Update it from here</h3>
+  <div :if="found?.turnOn" class="tile">
+    <p class="hint">It is off. This turns it on{{ found.newer ? `, and updates it to ${found.newer}` : '' }}. From then on there is a button here. It gives 1sight permission to change what is in its namespace, so it needs one of its own.</p>
+    <code class="command">{{ found.turnOn }}</code>
   </div>
-</section>
+</div>

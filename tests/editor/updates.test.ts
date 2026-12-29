@@ -36,7 +36,7 @@ it('is updated by an administrator who confirms it', async () => {
   await page.request.get(`${own.url}api/accounts/version?check`)
 
   await page.goto(own.url)
-  await page.getByRole('button', { name: 'Server 999.0.0' }).click()
+  await page.getByRole('button', { name: 'Settings 999.0.0' }).click()
   const panel = page.getByRole('region', { name: 'Version' })
   await panel.getByText('999.0.0 is out.').waitFor()
   // The browser writes that it is asked to confirm.
@@ -46,9 +46,9 @@ it('is updated by an administrator who confirms it', async () => {
   const dialog = page.getByRole('dialog', { name: 'Confirm that it is you' })
   await dialog.getByText('Update 1sight to 999.0.0').waitFor()
   // It is inside the other, whose header is still there, and what it covers cannot be used.
-  const server = page.getByRole('dialog', { name: 'Server' })
+  const server = page.getByRole('dialog', { name: 'Settings' })
   expect(await server.locator('dialog').count()).toBe(1)
-  const isCovered = () => server.getByLabel('Accounts', { exact: true }).evaluate((list) => list.closest('[inert]') !== null)
+  const isCovered = () => server.locator('.settings-body').evaluate((body) => body.closest('[inert]') !== null)
   expect(await isCovered()).toBe(true)
   // Closing it is to say no, and it leaves the other dialog.
   const refuse = [() => dialog.getByRole('button', { name: 'Close' }).click(), () => page.keyboard.press('Escape'), () => server.locator('.veil').click({ position: { x: 20, y: 200 } })]
@@ -63,7 +63,7 @@ it('is updated by an administrator who confirms it', async () => {
   await server.getByRole('button', { name: 'Close' }).first().click()
   await server.waitFor({ state: 'detached' })
   expect([await dialog.count(), cluster.data]).toEqual([0, {}])
-  await page.getByRole('button', { name: 'Server 999.0.0' }).click()
+  await page.getByRole('button', { name: 'Settings 999.0.0' }).click()
 
   await update.click()
   await dialog.getByRole('button', { name: 'Send me a code' }).click()

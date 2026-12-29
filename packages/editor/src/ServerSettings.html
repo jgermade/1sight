@@ -1,0 +1,191 @@
+<!-- What the administrators of a server set. Every section is there, and one is seen, so that nothing half written is lost. -->
+<script :setup="{ section }: { section: SettingsSection }" lang="ts">
+  import type { SettingsSection } from './settings-sections'
+  import type { MailServer } from './api'
+
+  const AppIcon = await import('./AppIcon.html')
+  const PickOne = await import('./PickOne.html')
+  const VersionPanel = await import('./VersionPanel.html')
+  const MailFields = await import('./MailFields.html')
+  const { ask, mailIn } = await import('./api')
+
+  interface Account { readonly email: string; readonly isAdmin: boolean; readonly projects: readonly string[] }
+  let accounts: readonly Account[] = []
+  let mail: Omit<MailServer, 'password'> | null | undefined
+  let isMailSaved = false
+  let github: { name: string; url: string; isPublic: boolean } | null | undefined
+  /** The accounts of GitHub: the ones that can be used, and the ones that have the app and nobody let in. */
+  interface GitHubAccount { readonly id: number; readonly login: string; readonly url: string | null; readonly projects: readonly string[] }
+  interface Given { readonly accounts: readonly GitHubAccount[]; readonly waiting: readonly { readonly id: number; readonly login: string }[]; readonly projects: readonly string[] }
+  let given: Given | undefined
+  let givenProblem = ''
+  /** The one of GitHub that is about to go. */
+  let outgoing: number | undefined
+  let isUnplugging = false
+  type Confirm = 'both' | 'passkey' | 'email'
+  const CONFIRMS: readonly { value: Confirm; label: string }[] = [
+    { value: 'both', label: 'A passkey or a code by mail' }, { value: 'passkey', label: 'Only a passkey' }, { value: 'email', label: 'Only a code by mail' },
+  ]
+  let confirm: Confirm = 'both'
+  /** The account that is about to be deleted. */
+  let leaving: string | undefined
+
+  let problem: string | undefined
+  let isBusy = false
+  const attempt = async (act: () => Promise<unknown>): Promise<void> => {
+    if (isBusy) return
+    isBusy = true
+    problem = undefined
+    try {
+      await act()
+      await load()
+    } catch (error) {
+      problem = (error as Error).message
+    } finally {
+      isBusy = false
+    }
+  }
+  const load = async (): Promise<void> => {
+    const found = await ask<{ accounts: Account[]; mail: typeof mail; github: typeof github; confirm: Confirm }>('api/accounts')
+    accounts = found.accounts
+    mail ??= found.mail
+    github = found.github
+    confirm = found.confirm
+    void loadGiven()
+  }
+  /** Apart, as GitHub can take its time, or fail. */
+  const loadGiven = async (): Promise<void> => {
+    if (!github) {
+      given = undefined
+      return
+    }
+    try {
+      given = $raw(await ask<Given>('api/accounts/github/given'))
+      givenProblem = ''
+    } catch (error) {
+      givenProblem = (error as Error).message
+    }
+  }
+  // Accounts are added in GitHub, in another tab.
+  const onFocus = (): void => void loadGiven()
+  window.addEventListener('focus', onFocus)
+  $destroyed(() => window.removeEventListener('focus', onFocus))
+  const give = (id: number, projects: readonly string[]) => attempt(() => ask('api/accounts/github/given', { id, projects }))
+  const setProject = async ({ id, projects }: GitHubAccount, project: string, box: HTMLInputElement): Promise<void> => {
+    const isIn = box.checked
+    await give(id, isIn ? [...projects, project] : projects.filter((other) => other !== project))
+    if (problem) box.checked = !isIn
+  }
+  const takeBack = (id: number) => attempt(async () => {
+    outgoing = undefined
+    await ask('api/accounts/github/given/remove', { id })
+  })
+  const setAdmin = async (email: string, isAdmin: boolean, input: HTMLInputElement): Promise<void> => {
+    await attempt(() => ask('api/accounts', { email, isAdmin }))
+    if (problem) input.checked = !isAdmin
+  }
+  const remove = (email: string) => attempt(async () => {
+    leaving = undefined
+    await ask('api/accounts/remove', { email })
+  })
+  const setConfirm = async (picked: Confirm): Promise<void> => {
+    const before = confirm
+    confirm = picked
+    await attempt(() => ask('api/accounts/confirm', { confirm: picked }))
+    if (problem) confirm = before
+  }
+  const saveMail = async (event: Event): Promise<void> => {
+    isMailSaved = false
+    await attempt(() => ask('api/accounts/mail', mailIn(event.target as HTMLFormElement)))
+    isMailSaved = !problem
+  }
+
+  /** GitHub shows what the app can do, and makes it when the administrator accepts. Then it comes back here. */
+  const makeApp = (event: Event) => attempt(async () => {
+    const organization = String(new FormData(event.target as HTMLFormElement).get('organization') ?? '')
+    const { address, manifest } = await ask<{ address: string; manifest: string }>('api/accounts/github', { organization })
+    const [form, input] = [document.createElement('form'), document.createElement('input')]
+    Object.assign(form, { method: 'post', action: address, hidden: true })
+    Object.assign(input, { name: 'manifest', value: manifest })
+    form.append(input)
+    document.body.append(form)
+    form.submit()
+  })
+  const unplug = () => attempt(async () => {
+    isUnplugging = false
+    await ask('api/accounts/github/remove', {})
+  })
+
+  await $mounted()
+  await attempt(async () => {})
+</script>
+
+<div class="settings-of">
+  <p :if="problem" class="alert" role="alert">{{ problem }}</p>
+  <section aria-label="Version" :hidden="section !== 'version' || undefined"><VersionPanel /></section>
+  <section aria-label="Accounts of the server" :hidden="section !== 'accounts' || undefined">
+    <div class="tile">
+      <ul aria-label="Accounts">
+        <li :each="account in accounts" :key="account.email" class="person">
+          <span>{{ account.email }}<small>{{ account.projects.join(', ') || (account.isAdmin ? 'All the projects' : 'No projects') }}</small></span>
+          <label><input type="checkbox" :aria-label="`${account.email} is an administrator`" :checked="account.isAdmin" :disabled="isBusy" @change="setAdmin(account.email, $event.target.checked, $event.target)"> Administrator</label>
+          <button :if="leaving === account.email" type="button" class="action" :disabled="isBusy" @click="remove(account.email)">Delete the account</button>
+          <span :else class="tools"><button type="button" :aria-label="`Delete the account ${account.email}`" title="Delete" :disabled="isBusy" @click="leaving = account.email"><AppIcon name="trash" /></button></span>
+        </li>
+      </ul>
+    </div>
+  </section>
+  <section aria-label="Confirming" :hidden="section !== 'confirming' || undefined">
+    <div class="tile">
+      <PickOne label="How administrators confirm" :options="CONFIRMS" :now="confirm" :isDisabled="isBusy" @pick="setConfirm($event.detail)" />
+    </div>
+  </section>
+  <section aria-label="Mail of the server" :hidden="section !== 'mail' || undefined">
+    <form :if="mail !== undefined" class="tile form" aria-label="Mail" @submit.prevent="saveMail">
+      <MailFields :mail="mail" />
+      <button type="submit" class="action primary" :disabled="isBusy">Try it and save it</button>
+      <p :if="isMailSaved" class="hint" role="status">It is saved, and you have a mail.</p>
+    </form>
+  </section>
+  <section aria-label="GitHub" :hidden="section !== 'github' || undefined">
+    <div :if="github" style="display: contents">
+      <div class="tile person">
+        <span><a :href="github.url" target="_blank" rel="noopener">{{ github.name }}</a><small>Connected</small></span>
+        <button :if="isUnplugging" type="button" class="action" :disabled="isBusy" @click="unplug()">Disconnect GitHub</button>
+        <span :else class="tools"><button type="button" aria-label="Disconnect GitHub" title="Disconnect it. The app is deleted in GitHub" @click="isUnplugging = true"><AppIcon name="trash" /></button></span>
+      </div>
+      <h3>Accounts and organizations</h3>
+      <div class="tile">
+        <p :if="givenProblem" class="alert" role="alert">{{ givenProblem }}</p>
+        <p :elseif="!given" class="hint">Asking GitHub…</p>
+        <ul :if="given" class="given" aria-label="Accounts of GitHub">
+          <li :each="account in given.accounts" :key="account.id" class="account">
+            <div class="person">
+              <span><b>{{ account.login }}</b><small :if="!account.url">It has not given any repository yet</small></span>
+              <a :if="account.url" class="action" :href="account.url" target="_blank" rel="noopener">Its repositories</a>
+              <a :else class="action" :href="`${github.url}/installations/new`" target="_blank" rel="noopener">Choose its repositories</a>
+              <button :if="outgoing === account.id" type="button" class="action" :disabled="isBusy" @click="takeBack(account.id)">Stop using {{ account.login }}</button>
+              <span :else class="tools"><button type="button" :aria-label="`Stop using ${account.login}`" title="Its designs cannot be published any more" @click="outgoing = account.id"><AppIcon name="trash" /></button></span>
+            </div>
+            <fieldset :if="given.projects.length > 0">
+              <legend>Its repositories are for the owners of</legend>
+              <label :each="project in given.projects" :key="project"><input type="checkbox" :checked="account.projects.includes(project)" :disabled="isBusy" @change="setProject(account, project, $event.target)"> {{ project }}</label>
+            </fieldset>
+          </li>
+          <li :each="account in given.waiting" :key="`waiting-${account.id}`" class="person">
+            <span><b>{{ account.login }}</b><small>It has the app. Add it only if you know whose it is</small></span>
+            <button type="button" class="action primary" :aria-label="`Add ${account.login}`" :disabled="isBusy" @click="give(account.id, [])">Add</button>
+          </li>
+        </ul>
+        <p class="hint">Administrators can choose any of these repositories.</p>
+        <p><a class="action link" :href="`${github.url}/installations/new`" target="_blank" rel="noopener">Add another account</a></p>
+        <p :if="!github.isPublic && given && given.accounts.length + given.waiting.length < 2" class="hint">This app was made when it could only be in one account. To add others, open <a :href="github.url" target="_blank" rel="noopener">its page</a>, and in App settings, Advanced, make it public.</p>
+      </div>
+    </div>
+    <form :elseif="github === null" class="tile form" aria-label="GitHub" @submit.prevent="makeApp">
+      <label>Organization <input name="organization" placeholder="Empty for your own account" autocomplete="off" spellcheck="false"></label>
+      <p class="hint">Who has the connection. You can add more accounts and organizations later.</p>
+      <button type="submit" class="action primary" :disabled="isBusy">Connect GitHub</button>
+    </form>
+  </section>
+</div>

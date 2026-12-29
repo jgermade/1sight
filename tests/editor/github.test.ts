@@ -57,7 +57,8 @@ it('makes the app of GitHub, and takes a design there', async () => {
     return route.fulfill({ contentType: 'text/html', body: `<a href="${next}">Go on</a>` })
   })
   await page.goto(own.url)
-  await page.getByRole('button', { name: 'Server' }).click()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('navigation', { name: 'Sections' }).getByRole('button', { name: 'GitHub' }).click()
   await page.getByLabel('Organization').fill('acme')
   await page.getByRole('button', { name: 'Connect GitHub' }).click()
   // The browser writes that it is asked to confirm.
@@ -72,7 +73,7 @@ it('makes the app of GitHub, and takes a design there', async () => {
   // An administrator lets in another account, which comes back from GitHub.
   github.accounts.push({ id: 90, login: 'other' })
   await page.goto(`${own.url}?installation_id=900&setup_action=install`)
-  const dialog = page.getByRole('dialog', { name: 'Server' })
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
   await dialog.getByRole('link', { name: '1sight test' }).waitFor()
   expect(new URL(page.url()).search).toBe('')
   await dialog.getByRole('button', { name: 'Add other' }).click()

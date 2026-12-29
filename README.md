@@ -103,7 +103,7 @@ A proxy has to let through images of up to 30 MB: in nginx, `client_max_body_siz
 
 ### Updates
 
-*Server* tells the administrators that there is a new version, with the command to install it. In Kubernetes they can install it from there, if the chart has `selfUpdate.enabled`: see
+*Settings* tells the administrators that there is a new version, with the command to install it. In Kubernetes they can install it from there, if the chart has `selfUpdate.enabled`: see
 [its README](deploy/helm/onesight/README.md#updates).
 
 What gives access for long or leaves somebody out, as making another administrator, deleting an account or creating a token, administrators confirm with a passkey or a code by mail, and the
@@ -115,7 +115,7 @@ In **Export**, choose the framework and connect the app with the repository of i
 uses, and the next times it adds the changes to the same one while it is open. The design stays in the server. Without GitHub, **Download .zip** has the same.
 There are two ways to enter in GitHub:
 
-- **An app for all the server.** An administrator presses *Connect GitHub* in *Server*, accepts it in GitHub and chooses its repositories.
+- **An app for all the server.** An administrator presses *Connect GitHub* in *Settings*, accepts it in GitHub and chooses its repositories.
 - **A token for a project.** An owner pastes a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for that
   repository, with *Contents* and *Pull requests* in *Read and write*.
 

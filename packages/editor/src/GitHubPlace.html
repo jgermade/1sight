@@ -113,14 +113,14 @@
     A pull request for <b>{{ state.value.place.branch }}</b> of <a :href="`https://github.com/${state.value.place.repository}`" target="_blank" rel="noopener">{{ state.value.place.repository }}</a>, with the code in <code>{{ state.value.place.to }}</code> and the images in <code>{{ state.value.place.public }}</code>. The design stays here.
   </p>
   <p :else class="hint">A pull request in the repository of the site, with the code and its images. The design stays here.</p>
-  <p :if="state.value && !state.value.hasApp" class="hint">{{ state.value.isAdmin ? 'This server is not connected with GitHub yet. Connect it in Server, in the first screen.' : 'This server is not connected with GitHub yet. An administrator can do it.' }}</p>
+  <p :if="state.value && !state.value.hasApp" class="hint">{{ state.value.isAdmin ? 'This server is not connected with GitHub yet. Connect it in Settings, in the first screen.' : 'This server is not connected with GitHub yet. An administrator can do it.' }}</p>
   <p :elseif="state.value && !state.value.place && !state.value.isOwner" class="hint">An owner of the project can choose the repository.</p>
   <p :if="state.value?.place?.with === 'token'" class="hint">It goes with a token of the project, from before. {{ state.value.hasApp && state.value.isOwner ? 'With Change, it goes with the connection of the server.' : '' }}</p>
   <p :if="problem" class="alert" role="alert">{{ problem }}</p>
   <p :if="state.value?.place?.pull && !isChoosing"><a class="action pull" :href="state.value.place.pull.url" target="_blank" rel="noopener">Open the pull request {{ state.value.place.pull.number }}</a></p>
   <form :if="isChoosing" class="connect" aria-label="Where it goes in GitHub" @submit.prevent="save()">
     <p :if="!repositories" class="hint">Looking for the repositories…</p>
-    <p :elseif="repositories.length === 0" class="hint">{{ state.value?.isAdmin ? 'There are no repositories yet. Add an account of GitHub in Server, in the first screen.' : 'There is no account of GitHub for this project. An administrator can give it one, in Server.' }}</p>
+    <p :elseif="repositories.length === 0" class="hint">{{ state.value?.isAdmin ? 'There are no repositories yet. Add an account of GitHub in Settings, in the first screen.' : 'There is no account of GitHub for this project. An administrator can give it one, in Settings.' }}</p>
     <label :if="accounts.length > 1">Account <PickOne :now="accountOf(repository)" :options="accounts.map((name) => ({ value: name, label: name }))" @pick="pick(repositories.find((name) => accountOf(name) === $event.detail))" /></label>
     <label :if="ofAccount.length > 0">Repository <PickOne :now="repository" :options="ofAccount.map((name) => ({ value: name, label: accounts.length > 1 ? name.slice(name.indexOf('/') + 1) : name }))" @pick="pick($event.detail)" /></label>
     <p :if="repository && !inside && !problem" class="hint">Looking inside of it…</p>
