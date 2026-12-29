@@ -36,7 +36,7 @@ Deleting the pod gives another one. There, 1sight also asks for a mail server, w
 
 ## Updates
 
-*Server* tells the administrators that there is a new version, and the command to install it. For that it asks GitHub at most twice a day, only when one of them looks.
+*Settings* tells the administrators that there is a new version, and the command to install it. For that it asks GitHub at most twice a day, only when one of them looks.
 `updateCheck: false` turns it off.
 
 With `selfUpdate.enabled`, they can install it from there, after confirming with a passkey or a code by mail:

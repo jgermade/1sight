@@ -141,7 +141,7 @@ rust/target/release/onesight ~/designs --serve --url https://design.example.com
   version does not start, Helm goes back, and `backup.rs` brings back the accounts of before if they had changed.
   - `ONESIGHT_UPDATE_CHECK=off` does not look for versions, as in the tests. `ONESIGHT_RELEASES` and `ONESIGHT_KUBERNETES` change the addresses, for the tests, which have a false cluster.
 - In Export, a design goes to GitHub as a pull request (`rust/server/src/github`, `accounts/github.rs`): the exported code and the images that it uses.
-  - The server has one connection: an app of GitHub that an administrator makes in Server. Its key makes tokens of an hour, for one repository. It is in `accounts.db`,
+  - The server has one connection: an app of GitHub that an administrator makes in Settings. Its key makes tokens of an hour, for one repository. It is in `accounts.db`,
     and the browser never gets it back. The app is public, to be in several accounts and organizations, so **anybody can install it: only the accounts that an administrator
     lets in can be used**, by their id, as a name can be of somebody else later. The one that has the app is in from the beginning.
   - Each account is for the owners of some projects, who choose the repository of a design in Export. Administrators can choose any. What an owner chose stops when the

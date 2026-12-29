@@ -157,7 +157,7 @@ impl Accounts {
         let given = request.query("state").unwrap_or_default();
         let made = lock(&self.making).take_if(|making| is_same(&making.state, &given) && making.email == who.email && making.expires > now());
         if made.is_none() {
-            return Err(refused(403, "Nobody asked for that app here, or it took too long. Start again in Server."));
+            return Err(refused(403, "Nobody asked for that app here, or it took too long. Start again in Settings."));
         }
         let app = App::take(&request.query("code").unwrap_or_default())?;
         self.store.forget_settings(GIVEN)?;

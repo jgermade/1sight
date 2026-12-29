@@ -131,6 +131,10 @@ fn latest() -> Result<String, String> {
         .ok_or_else(|| "GitHub did not say which version is the last one.".into())
 }
 
+fn in_cluster() -> bool {
+    std::env::var_os("KUBERNETES_SERVICE_HOST").is_some()
+}
+
 impl Updates {
     pub fn new(accounts: PathBuf) -> Self {
         Self { accounts, checked: Arc::default(), channel: Channel::from_environment(), requesting: Mutex::default() }
@@ -192,7 +196,7 @@ impl Updates {
 
     /// How to do it by hand.
     pub fn command() -> String {
-        let method = if std::env::var_os("KUBERNETES_SERVICE_HOST").is_some() {
+        let method = if in_cluster() {
             "helm"
         } else if std::env::var_os(crate::local::IN_CONTAINER).is_some() {
             "docker"
@@ -200,6 +204,12 @@ impl Updates {
             "binary"
         };
         format!("curl -fsSL {RELEASES}/latest/download/setup.sh | sh -s -- update --method {method} --yes")
+    }
+
+    /// What lets it be updated from here. Only the chart can, with the names that `setup.sh` gives.
+    pub fn turn_on(&self) -> Option<&'static str> {
+        (self.channel.is_none() && Self::is_checked() && in_cluster())
+            .then_some("helm upgrade onesight oci://ghcr.io/jgermade/charts/onesight -n onesight --reset-then-reuse-values --set selfUpdate.enabled=true")
     }
 
     pub fn notes(version: &str) -> String {

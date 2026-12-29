@@ -134,7 +134,7 @@ impl Accounts {
         let answer = act()?;
         if let Some(mail) = mail {
             let text = format!(
-                "{} did this in 1sight, at {}\n\n    {what}\n\nIf nobody of you wanted it, somebody is using that account: look at the accounts in Server.\n",
+                "{} did this in 1sight, at {}\n\n    {what}\n\nIf nobody of you wanted it, somebody is using that account: look at the accounts in Settings.\n",
                 who.email, self.address
             );
             // The mail can take long, or not work, and it is done anyway.

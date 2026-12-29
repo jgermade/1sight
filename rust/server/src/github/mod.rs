@@ -196,7 +196,7 @@ impl App {
         let client = self.client()?;
         let place = client.find(&format!("/repos/{repository}/installation"))?;
         let Some(place) = place.as_ref().and_then(installation_in).filter(|place| can(&place.owner)) else {
-            return Err(failure(format!("The project cannot use {repository}. An administrator can give it, in Server.")));
+            return Err(failure(format!("The project cannot use {repository}. An administrator can give it, in Settings.")));
         };
         let name = repository.split_once('/').map(|(_, name)| name);
         token_of(&client, place.id, &json!({ "repositories": [name] }))
